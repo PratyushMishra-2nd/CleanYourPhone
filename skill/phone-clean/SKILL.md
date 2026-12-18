@@ -5,7 +5,7 @@ description: Clean an Android phone over Wireless debugging (ADB) with no root -
 
 # phone-clean
 
-The tool is the `cyp` Python CLI in the CleanYourPhone repo. Set `REPO` to its path (clone https://github.com/PratyushMishra-2nd/CleanYourPhone if missing) and run everything from there as `python -m cyp <command>` (or `cyp <command>` after `pip install .`). Needs `adb` (platform-tools) and Python 3.9+. Reports go to `reports/`, logs to `logs/`; `--root` changes that base folder.
+The tool is the `cyp` Python CLI in the CleanYourPhone repo. Set `REPO` to its path (clone https://github.com/PratyushMishra-2nd/CleanYourPhone if missing) and run everything from there as `python -m cyp <command>` (or `cyp <command>` after `pip install .`). Needs `adb` (platform-tools) and Python 3.10+. Reports go to `reports/`, logs to `logs/`; `--root` changes that base folder.
 
 ## Hard rules
 

@@ -131,18 +131,18 @@ def run_scan(adb: Adb, root: Path, lists_dir: Optional[Path] = None,
     block("Old APKs and downloads older than 90 days", [f"apk: {a}" for a in apks] + [f"old downloads: {len(old)}"])
 
     enabled = packages(adb.shell("pm list packages -s -e --user 0"))
-    (report / "system-enabled.txt").write_text("".join(p + "\n" for p in enabled), encoding="utf-8", newline="\n")
+    (report / "system-enabled.txt").write_bytes(("".join(p + "\n" for p in enabled)).encode("utf-8"))  # LF on every OS
     have = set(enabled)
     hits = sorted(f"{b.verdict:<8} {b.package:<45} {b.note}" for b in load_bloat(lists_dir) if b.package in have)
     block("Preinstalled packages matched against lists/", hits)
     emit()
     emit(f"user-installed apps: {len(packages(adb.shell('pm list packages -3 --user 0')))}")
 
-    (report / "scan.txt").write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+    (report / "scan.txt").write_bytes(("\n".join(lines) + "\n").encode("utf-8"))  # LF on every OS
 
     # Big files feed the review list; kept separate as data.
     big = [ln for ln in adb.shell(BIG_FILES, timeout=1800).splitlines() if ln.strip()]
-    (report / "big-files.txt").write_text("".join(ln + "\n" for ln in big), encoding="utf-8", newline="\n")
+    (report / "big-files.txt").write_bytes(("".join(ln + "\n" for ln in big)).encode("utf-8"))  # LF on every OS
     out("")
     out(f"Saved: {report / 'scan.txt'}  ({len(big)} files over 100 MB in big-files.txt)")
     return report

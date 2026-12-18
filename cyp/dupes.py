@@ -125,8 +125,8 @@ def run_dupes(adb: Adb, report: Path, out: Callable[[str], None] = print) -> Tup
 
     lines, extras = group_dupes(records)
     size_by_path = {p: s for s, _, p in records}
-    (report / "dupes.txt").write_text("".join(ln + "\n" for ln in lines), encoding="utf-8", newline="\n")
-    (report / "dupes-extra-copies.txt").write_text("".join(p + "\n" for p in extras), encoding="utf-8", newline="\n")
+    (report / "dupes.txt").write_bytes(("".join(ln + "\n" for ln in lines)).encode("utf-8"))  # LF on every OS
+    (report / "dupes-extra-copies.txt").write_bytes(("".join(p + "\n" for p in extras)).encode("utf-8"))  # LF on every OS
 
     groups = len({ln.split("|", 2)[1] for ln in lines})
     wasted = sum(size_by_path.get(p, 0) for p in extras)

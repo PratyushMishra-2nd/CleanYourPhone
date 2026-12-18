@@ -7,7 +7,7 @@ name = "cleanyourphone"
 dynamic = ["version"]
 description = "Free up space and strip bloat from an Android phone over ADB, no root."
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 license = { text = "MIT" }
 dependencies = []
 

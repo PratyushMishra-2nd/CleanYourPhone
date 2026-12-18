@@ -34,7 +34,7 @@ always in the media, which it can reach. For the rest, it gives you the taps.
 ## Quick start
 
 You need a computer (Windows, macOS or Linux) with `adb` ([platform-tools](https://developer.android.com/tools/releases/platform-tools)),
-Python 3.9 or newer, and a coding assistant (Claude Code, Codex, Gemini CLI...). USB or Wi-Fi both work.
+Python 3.10 or newer, and a coding assistant (Claude Code, Codex, Gemini CLI...). USB or Wi-Fi both work.
 
 1. **On the phone:** Settings > About phone > tap **Build number** 7 times. Then Developer options >
    **Wireless debugging** on > **Pair device with pairing code**. Keep the screen unlocked during the run.
