@@ -59,6 +59,14 @@ and deletes only after you say yes.
 - "Delete everything from groups I left." Without root WhatsApp's chat database can't be read, so `cyp wa-chats`
   lists chats by size and you get the exact Manage storage taps.
 
+**NVIDIA graphics card?** Text reading runs about 20x faster on it (measured on an RTX 4050 laptop: about 0.8 s per
+text-heavy image instead of 15-30 s on the CPU). Swap in the GPU build; `cyp` picks it up by itself:
+
+```bash
+pip uninstall -y onnxruntime
+pip install "onnxruntime-gpu[cuda,cudnn]"   # about 2-3 GB, brings its own CUDA libraries
+```
+
 The index is a local SQLite file (`reports/index.db`, git-ignored) holding paths, sizes, dates and tags only, never file contents.
 `cyp find` never deletes; `--out` writes a list for `cyp clean files`, which has `--dry-run` and refuses protected paths.
 

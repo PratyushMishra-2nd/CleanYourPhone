@@ -1,4 +1,6 @@
-# Only needed for `cyp review` (same as: pip install .[review])
+# Only needed for the image commands: review, tag-docs, find --check-content, and the ID guard
+# (same as: pip install .[review])
 nudenet>=3.4
 opencv-python-headless
 numpy
+rapidocr_onnxruntime>=1.2

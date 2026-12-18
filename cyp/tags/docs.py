@@ -106,8 +106,29 @@ def classify(lines: list[str], coverage: float = 0.0) -> set[str]:
 
 
 def _make_ocr():
+    """RapidOCR on the NVIDIA GPU when onnxruntime-gpu is installed, else on the CPU."""
+    import onnxruntime as ort
     from rapidocr_onnxruntime import RapidOCR
-    return RapidOCR()
+    if "CUDAExecutionProvider" not in ort.get_available_providers():
+        return RapidOCR()
+    try:
+        ort.preload_dlls()   # CUDA/cuDNN from the nvidia-* pip wheels, if that's how they came
+    except Exception:
+        pass
+    engine = RapidOCR()
+    # RapidOCR 1.2 puts only some sessions on CUDA, and with EXHAUSTIVE cuDNN search, which re-benchmarks
+    # every new input shape (every image here has its own size). Set all three ourselves, HEURISTIC search.
+    cuda = ("CUDAExecutionProvider", {"device_id": 0, "cudnn_conv_algo_search": "HEURISTIC"})
+    for owner in (getattr(engine, "text_detector", None) and engine.text_detector.infer,
+                  getattr(engine, "text_recognizer", None) and engine.text_recognizer.session,
+                  getattr(engine, "text_cls", None) and engine.text_cls.infer):
+        sess = getattr(owner, "session", None)
+        if sess is not None:
+            try:
+                sess.set_providers([cuda[0], "CPUExecutionProvider"], [cuda[1], {}])
+            except Exception:
+                pass   # stays on CPU
+    return engine
 
 
 MIN_TEXT_BOXES = 3   # quick pass: fewer text regions than this -> not a document, skip reading

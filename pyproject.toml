@@ -12,7 +12,7 @@ license = { text = "MIT" }
 dependencies = []
 
 [project.optional-dependencies]
-review = ["nudenet>=3.4", "opencv-python-headless", "numpy"]
+review = ["nudenet>=3.4", "opencv-python-headless", "numpy", "rapidocr_onnxruntime>=1.2"]
 dev = ["pytest"]
 
 [project.scripts]
