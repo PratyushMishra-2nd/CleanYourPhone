@@ -67,6 +67,9 @@ pip uninstall -y onnxruntime
 pip install "onnxruntime-gpu[cuda,cudnn]"   # about 2-3 GB, brings its own CUDA libraries
 ```
 
+Other Windows GPUs (AMD, Intel): `pip uninstall -y onnxruntime && pip install onnxruntime-directml` (about 4x
+the CPU in our test). Apple silicon uses Core ML through the standard `onnxruntime` (untested).
+
 The index is a local SQLite file (`reports/index.db`, git-ignored) holding paths, sizes, dates and tags only, never file contents.
 `cyp find` never deletes; `--out` writes a list for `cyp clean files`, which has `--dry-run` and refuses protected paths.
 

@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import re
 import sqlite3
+import hashlib
 import queue
 import tarfile
 import threading
@@ -54,6 +55,12 @@ MIN_BOXES_FOR_COVERAGE = 8
 MIN_COVERAGE = 0.25
 
 _SEEN_SCHEMA = "CREATE TABLE IF NOT EXISTS ocr_seen (path TEXT PRIMARY KEY, size INTEGER NOT NULL, mtime INTEGER NOT NULL)"
+# Result per exact file content (md5 of the bytes) for the current rules: byte-identical copies (a photo and the
+# WhatsApp copy you sent of it) are read once. RULES_VERSION goes up whenever classify() changes.
+_HASH_SCHEMA = ("CREATE TABLE IF NOT EXISTS ocr_hash (md5 TEXT NOT NULL, rules INTEGER NOT NULL, "
+                "tags TEXT NOT NULL, PRIMARY KEY (md5, rules))")
+RULES_VERSION = 2
+MIN_SIDE = 200   # images smaller than this on their longest side can't hold readable document text
 
 _AADHAAR_WORDS = ("aadhaar", "aadhar", "आधार", "uniqueidentificationauthority", "uidai")
 _AADHAAR_FRONT = ("dob", "d0b", "dateofbirth", "yearofbirth", "male", "female", "जन्मतिथि")
@@ -111,9 +118,13 @@ def classify(lines: list[str], coverage: float = 0.0) -> set[str]:
 GPU_MEM_LIMIT = 3 * 1024 ** 3   # bytes of GPU memory the OCR may use (one image over it -> that image on the CPU)
 
 
+ACCELERATORS = ("CUDAExecutionProvider", "DmlExecutionProvider", "CoreMLExecutionProvider")
+
+
 def _on_gpu(engine) -> bool:
+    """True when the OCR runs on a GPU / accelerator (NVIDIA CUDA, DirectML, Core ML)."""
     try:
-        return "CUDAExecutionProvider" in engine.text_detector.infer.session.get_providers()
+        return engine.text_detector.infer.session.get_providers()[0] in ACCELERATORS
     except Exception:
         return False
 
@@ -123,38 +134,57 @@ def _cpu_ocr():
     return RapidOCR()
 
 
-def _make_ocr():
-    """RapidOCR on the NVIDIA GPU when onnxruntime-gpu is installed, else on the CPU."""
-    import onnxruntime as ort
-    from rapidocr_onnxruntime import RapidOCR
-    if "CUDAExecutionProvider" not in ort.get_available_providers():
-        return RapidOCR()
-    ort.set_default_logger_severity(3)   # hide the harmless "no registered plugin EP device" notice
-    try:
-        ort.preload_dlls()   # CUDA/cuDNN from the nvidia-* pip wheels, if that's how they came
-    except Exception:
-        pass
-    engine = RapidOCR()
-    # RapidOCR 1.2 puts only some sessions on CUDA, and with EXHAUSTIVE cuDNN search, which re-benchmarks
-    # every new input shape (every image here has its own size). Set all three ourselves, HEURISTIC search.
-    # kSameAsRequested + a memory cap: with every image a different size, the default power-of-two arena
-    # fragments and filled a 4 GB card after about an hour.
-    cuda = ("CUDAExecutionProvider", {"device_id": 0, "cudnn_conv_algo_search": "HEURISTIC",
-                                      "arena_extend_strategy": "kSameAsRequested",
-                                      "gpu_mem_limit": str(GPU_MEM_LIMIT)})
+def _owners(engine):
+    """The objects holding RapidOCR 1.2's three ONNX sessions (detector, recognizer, angle classifier)."""
     for owner in (getattr(engine, "text_detector", None) and engine.text_detector.infer,
                   getattr(engine, "text_recognizer", None) and engine.text_recognizer.session,
                   getattr(engine, "text_cls", None) and engine.text_cls.infer):
-        sess = getattr(owner, "session", None)
-        if sess is not None:
-            try:
-                sess.set_providers([cuda[0], "CPUExecutionProvider"], [cuda[1], {}])
-            except Exception:
-                pass   # stays on CPU
+        if getattr(owner, "session", None) is not None:
+            yield owner
+
+
+def _make_ocr():
+    """RapidOCR on the best accelerator onnxruntime offers, else the CPU:
+    NVIDIA (onnxruntime-gpu), any DirectX 12 GPU on Windows (onnxruntime-directml), Apple silicon (Core ML)."""
+    import onnxruntime as ort
+    from rapidocr_onnxruntime import RapidOCR
+    avail = ort.get_available_providers()
+    accel = next((p for p in ACCELERATORS if p in avail), None)
+    if accel is None:
+        return RapidOCR()
+    ort.set_default_logger_severity(3)   # hide harmless provider notices
+    if accel == "CUDAExecutionProvider":
+        try:
+            ort.preload_dlls()   # CUDA/cuDNN from the nvidia-* pip wheels, if that's how they came
+        except Exception:
+            pass
+    engine = RapidOCR()
+    for owner in _owners(engine):
+        try:
+            if accel == "CUDAExecutionProvider":
+                # RapidOCR 1.2 puts only some sessions on CUDA, with EXHAUSTIVE cuDNN search that re-benchmarks
+                # every new input shape (every image has its own size): HEURISTIC instead. kSameAsRequested +
+                # a cap: the default power-of-two arena fragmented and filled a 4 GB card after about an hour.
+                owner.session.set_providers(
+                    [accel, "CPUExecutionProvider"],
+                    [{"device_id": 0, "cudnn_conv_algo_search": "HEURISTIC",
+                      "arena_extend_strategy": "kSameAsRequested", "gpu_mem_limit": str(GPU_MEM_LIMIT)}, {}])
+            else:
+                # DirectML and Core ML need memory patterns off and sequential execution, which can only be
+                # set when a session is created: rebuild it from the same model file.
+                model = getattr(owner.session, "_model_path", None)
+                if not model:
+                    continue
+                so = ort.SessionOptions()
+                so.enable_mem_pattern = False
+                so.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
+                owner.session = ort.InferenceSession(model, so, providers=[accel, "CPUExecutionProvider"])
+        except Exception:
+            pass   # this session stays on the CPU
     return engine
 
 
-MIN_TEXT_BOXES = 3   # quick pass: fewer text regions than this -> not a document, skip reading
+MIN_TEXT_BOXES = 3   # fewer detected text regions than this -> not a document, skip reading
 QUICK_SIDE = 640     # quick pass runs text *detection* only, on a small copy
 
 
@@ -174,12 +204,15 @@ def _has_text(engine, mat) -> bool:
 
 def _ocr_lines(engine, mat) -> tuple[list[str], float]:
     """-> (text lines, share of image area covered by boxes). Text stays in the caller's memory."""
-    if not _has_text(engine, mat):
-        return [], 0.0
-    try:
-        result, _ = engine(mat, use_cls=False)
-    except TypeError:
-        result, _ = engine(mat)
+    if hasattr(engine, "text_detector") and hasattr(engine, "text_recognizer"):
+        result = _read_steps(engine, mat)
+    else:   # other engines: the two-call path
+        if not _has_text(engine, mat):
+            return [], 0.0
+        try:
+            result, _ = engine(mat, use_cls=False)
+        except TypeError:
+            result, _ = engine(mat)
     if not result:
         return [], 0.0
     h, w = mat.shape[:2]
@@ -191,6 +224,22 @@ def _ocr_lines(engine, mat) -> tuple[list[str], float]:
         ys = [p[1] for p in box]
         area += (max(xs) - min(xs)) * (max(ys) - min(ys))
     return lines, min(1.0, area / float(max(1, w * h)))
+
+
+def _read_steps(engine, mat):
+    """RapidOCR 1.2's own pipeline, step by step, so detection runs once and decides whether to read.
+    (RapidOCR 1.2.3 ignores use_det/use_cls/use_rec, so calling it twice read every text image twice.)
+    -> [(box, text, score)] like RapidOCR, or None."""
+    boxes, _ = engine.text_detector(mat)
+    if boxes is None or len(boxes) < MIN_TEXT_BOXES:
+        return None   # photo, meme or sticker with little or no text: nothing is read
+    boxes = engine.sorted_boxes(boxes)
+    crops = engine.get_crop_img_list(mat, boxes)
+    if getattr(engine, "use_angle_cls", False):
+        crops, _, _ = engine.text_cls(crops)   # keeps upside-down ID photos readable
+    rec, _ = engine.text_recognizer(crops)
+    kept_boxes, kept_rec = engine.filter_boxes_rec_by_score(boxes, rec)
+    return [(b.tolist() if hasattr(b, "tolist") else b, r[0], r[1]) for b, r in zip(kept_boxes, kept_rec)]
 
 
 def _candidates(con: sqlite3.Connection, folders: list[str], only: set | None = None) -> dict[str, tuple[int, int]]:
@@ -239,6 +288,39 @@ BATCH = 150          # images per tar stream: a dropped connection costs at most
 QUEUE = 8            # decoded images waiting for OCR (bounds memory)
 WAIT_FOR_PHONE_S = 120   # after a dropped stream, wait this long for the phone to come back
 RATE_KEY = "ocr_rate"    # meta: measured images/second on this computer, for estimates
+
+
+def _decode(data: bytes, max_side: int, detect_mod):
+    """-> (BGR matrix at most max_side, or None if unreadable; True if the image is too small to read).
+    Reads the size from the header first; big JPEGs are decoded at 1/2, 1/4 or 1/8 straight from the file
+    (libjpeg scaling, several times faster than decoding full size and shrinking), never below max_side."""
+    import cv2
+    import numpy as np
+    w = h = 0
+    try:
+        import io
+        from PIL import Image
+        with Image.open(io.BytesIO(data)) as im:
+            w, h = im.size
+    except Exception:
+        pass
+    if w and max(w, h) < MIN_SIDE:
+        return None, True
+    flag = cv2.IMREAD_COLOR
+    if w and data[:2] == b"\xff\xd8" and max_side:
+        for f, reduced in ((8, cv2.IMREAD_REDUCED_COLOR_8), (4, cv2.IMREAD_REDUCED_COLOR_4),
+                           (2, cv2.IMREAD_REDUCED_COLOR_2)):
+            if max(w, h) / f >= max_side:
+                flag = reduced
+                break
+    mat = cv2.imdecode(np.frombuffer(data, np.uint8), flag)
+    if mat is None:
+        mat = detect_mod.decode(data)
+    if mat is None:
+        return None, False
+    if max(mat.shape[:2]) < MIN_SIDE:
+        return None, True
+    return detect_mod.downscale(mat, max_side), False
 
 
 def pending(index_db: str, paths) -> tuple[int, float | None]:
@@ -307,13 +389,17 @@ def _scan_batch(adb, con, todo, cands, counts, max_side, engine, detect_mod, spa
     """Stream one batch. A background thread reads the tar stream and decodes images while this thread runs
     OCR, so the phone, the CPU and the GPU work at the same time. SQLite is used from this thread only.
     `spare` holds a CPU engine for images the GPU fails on. -> (paths handled, engine)."""
-    spare = {} if spare is None else spare
     _stream._push_todo(adb, todo)
     proc = adb.exec_out(f"tar -cf - -T {_stream.PHONE_TODO} 2>/dev/null")
     q: queue.Queue = queue.Queue(maxsize=QUEUE)
     stop = threading.Event()
     state = {"got": 0, "broken": False}
     wanted = set(todo)   # only this batch: anything else in the stream is not progress
+    if spare is None:
+        spare = {}
+    if "known" not in spare:
+        spare["known"] = _known_hashes(con)   # once per run, not per batch
+    known = spare["known"]
 
     def put(item) -> bool:
         while not stop.is_set():
@@ -337,13 +423,16 @@ def _scan_batch(adb, con, todo, cands, counts, max_side, engine, detect_mod, spa
                     if path not in wanted or path not in cands:
                         continue
                     state["got"] += 1
-                    try:
-                        mat = detect_mod.decode(data)
-                        mat = None if mat is None else detect_mod.downscale(mat, max_side)
-                    except Exception:
-                        mat = None
+                    digest = hashlib.md5(data).hexdigest()
+                    if digest in known:
+                        mat, tiny = None, False      # same bytes as an image already read: no decode
+                    else:
+                        try:
+                            mat, tiny = _decode(data, max_side, detect_mod)
+                        except Exception:
+                            mat, tiny = None, False
                     data = None
-                    if not put((path, mat)):
+                    if not put((path, mat, digest, tiny)):
                         return
         except Exception:  # tarfile.ReadError, EOFError, OSError: the stream was cut
             state["broken"] = True
@@ -358,8 +447,22 @@ def _scan_batch(adb, con, todo, cands, counts, max_side, engine, detect_mod, spa
             item = q.get()
             if item is None:
                 break
-            path, mat = item
+            path, mat, digest, tiny = item
             size, mtime = cands[path]
+            if digest in known:
+                tags = known[digest]
+                _record(con, path, size, mtime, tags)
+                done.add(path)
+                counts["same_copy"] = counts.get("same_copy", 0) + 1
+                counts["scanned"] += 1
+                counts["tagged_id"] += any(t.startswith("id-") for t in tags)
+                counts["tagged_document"] += "document" in tags
+                continue
+            if tiny:
+                _record(con, path, size, mtime, set())   # too small to hold readable text
+                done.add(path)
+                counts["tiny"] = counts.get("tiny", 0) + 1
+                continue
             if mat is None:
                 counts["unreadable"] += 1
                 _record(con, path, size, mtime, set())  # do not retry a broken file forever
@@ -388,6 +491,7 @@ def _scan_batch(adb, con, todo, cands, counts, max_side, engine, detect_mod, spa
                 lines = None  # drop recognized text
                 mat = None
             _record(con, path, size, mtime, tags)
+            _remember(con, known, digest, tags)
             done.add(path)
             counts["scanned"] += 1
             counts["tagged_id"] += any(t.startswith("id-") for t in tags)
@@ -406,6 +510,21 @@ def _scan_batch(adb, con, todo, cands, counts, max_side, engine, detect_mod, spa
     if state["broken"] or state["got"] < len(todo):
         counts["truncated"] = True
     return done, engine
+
+
+def _known_hashes(con) -> dict:
+    """md5 -> tags for images already read under the current rules (shared with the stream thread: read-only
+    there; new entries are added by the OCR thread only after the image is done)."""
+    con.execute(_HASH_SCHEMA)
+    return {m: set(filter(None, t.split(","))) for m, t in
+            con.execute("SELECT md5, tags FROM ocr_hash WHERE rules = ?", (RULES_VERSION,))}
+
+
+def _remember(con, known: dict, digest: str, tags: set[str]) -> None:
+    con.execute("INSERT OR REPLACE INTO ocr_hash(md5, rules, tags) VALUES (?,?,?)",
+                (digest, RULES_VERSION, ",".join(sorted(tags))))
+    con.commit()
+    known[digest] = set(tags)
 
 
 def _record(con, path, size, mtime, tags: set[str]) -> None:

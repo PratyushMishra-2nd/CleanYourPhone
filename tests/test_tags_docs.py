@@ -347,3 +347,47 @@ def test_gpu_failure_on_one_image_keeps_gpu_for_the_rest(fake, db, images, monke
     c = docs.tag_documents(fake, db)
     assert c["failed"] == 0 and c["scanned"] == 3 and c["cpu_fallback"] == 1
     assert used["gpu"] > used["cpu"] > 0
+
+
+def test_same_bytes_read_once(fake, db, images, monkeypatch):
+    """A byte-identical copy (e.g. the WhatsApp copy of a photo you sent) reuses the first result."""
+    copy = "/sdcard/Pictures/card-copy.jpg"
+    con = indexdb.connect(db)
+    con.execute("INSERT INTO files VALUES (?,?,?,?,?,?,?)", (copy, 100, 1000, "/sdcard/Pictures", "other", "image", 1))
+    con.commit(); con.close()
+    data = dict(images); data[copy] = images[CARD]
+    fake.on_exec_out(r"tar -cf - -T", _tar(data))
+    real = docs._make_ocr()
+    reads = {"n": 0}
+
+    class Counting:
+        def __call__(self, mat, **k):
+            if k.get("use_rec", True):
+                reads["n"] += 1
+            return real(mat, **k)
+    monkeypatch.setattr(docs, "BATCH", 10)
+    monkeypatch.setattr(docs, "_make_ocr", lambda: Counting())
+    c = docs.tag_documents(fake, db)
+    assert c["same_copy"] == 1 and c["tagged_id"] == 2          # both copies tagged as an ID
+    assert ("/sdcard/Pictures/card-copy.jpg", "id-aadhaar", "ocr") in _tags(db)
+    # a later run with new rules must not reuse old results
+    monkeypatch.setattr(docs, "RULES_VERSION", docs.RULES_VERSION + 1)
+    assert docs._known_hashes(sqlite3.connect(db)) == {}
+
+
+def test_tiny_images_skipped(fake, db, monkeypatch):
+    tiny = cv2.imencode(".png", np.full((60, 120, 3), 255, np.uint8))[1].tobytes()
+    fake.on_exec_out(r"tar -cf - -T", _tar({CARD: tiny}))
+    monkeypatch.setattr(docs, "_make_ocr", lambda: (lambda *a, **k: (_ for _ in ()).throw(AssertionError("read"))))
+    c = docs.tag_documents(fake, db, paths=[CARD])
+    assert c["tiny"] == 1 and c["failed"] == 0
+    assert docs.pending(db, [CARD])[0] == 0
+
+
+def test_reduced_jpeg_decode_keeps_max_side():
+    from cyp.review import detect
+    big = cv2.imencode(".jpg", np.full((3000, 4000, 3), 200, np.uint8))[1].tobytes()
+    mat, tiny = docs._decode(big, 1280, detect)
+    assert not tiny and max(mat.shape[:2]) == 1280            # 4000/2 = 2000 decoded, then down to 1280
+    small = cv2.imencode(".jpg", np.full((900, 1200, 3), 200, np.uint8))[1].tobytes()
+    assert max(docs._decode(small, 1280, detect)[0].shape[:2]) == 1200
