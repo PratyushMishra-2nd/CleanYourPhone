@@ -19,7 +19,7 @@ find Android/media DCIM Pictures Download Documents Movies Music -type f -size +
   -not -path "*/.*" -print0 2>/dev/null | xargs -0 stat -c "%s|%n" 2>/dev/null > $T.sz
 cut -d"|" -f1 $T.sz | sort | uniq -d > $T.dsz
 awk -F"|" "NR==FNR{d[\$1]; next} (\$1 in d)" $T.dsz $T.sz | while IFS= read -r line; do
-  s=${line%%|*}; n=${line#*|}
+  s=${line%%\|*}; n=${line#*\|}   # \| : mksh treats a bare | in patterns as "or"
   echo "$s|$(md5sum "$n" | cut -c1-32)|/sdcard/$n"
 done
 rm -f $T.sz $T.dsz; true' | tr -d '\r' > "$out/dupes-all.txt"
@@ -37,6 +37,7 @@ function rank(p) {
   if (p ~ "/WhatsApp/Media/") return 6
   return 7
 }
+length($2) != 32 { next }   # failed hash: never group these
 { p = substr($0, length($1) + length($2) + 3); h = $2
   c = ++cnt[h]; line[h, c] = $0; path[h, c] = p; score[h, c] = rank(p) * 100000 + length(p) }
 END {
