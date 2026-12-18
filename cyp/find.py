@@ -13,7 +13,7 @@ import sqlite3
 import time
 from datetime import datetime
 from pathlib import Path
-from typing import Optional, Sequence
+from typing import List, Optional, Sequence
 
 from .clean import path_problem
 from .indexdb import connect, get_meta
@@ -154,3 +154,18 @@ def _print_groups(con, group_by, where, args) -> None:
     print(f"{'files':>8} {'MB':>12}  {group_by}")
     for k, c, s in rows:
         print(f"{c:>8} {_fmt_mb(s):>12}  {k}")
+
+
+def image_targets(db: str, *, now: Optional[float] = None, **filters) -> List[str]:
+    """Images matching every filter except content tags (--tag/--not-tag): what --check-content must read
+    so that content-tag filters give a complete answer. Never the whole library unless asked."""
+    filters = {k: v for k, v in filters.items() if k not in ("tags", "not_tags")}
+    kinds = [k for k in (filters.pop("kinds", None) or []) if k] or ["image"]
+    if "image" not in [k.lower() for k in kinds]:
+        return []
+    where, args = build_where(now=time.time() if now is None else now, kinds=["image"], **filters)
+    con = _open(db)
+    try:
+        return [p for (p,) in con.execute(f"SELECT path FROM files{where}", args)]
+    finally:
+        con.close()

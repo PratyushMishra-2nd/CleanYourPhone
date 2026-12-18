@@ -50,8 +50,11 @@ Run `cyp index` once, then just say what you want; the assistant turns it into `
 and deletes only after you say yes.
 
 - "What's taking space since last month?" runs `cyp find --since 1m --group-by app`.
-- "Keep my passport and Aadhaar photos, delete other document scans." runs `cyp tag-docs`, then
-  `cyp find --tag document --not-tag 'id-*' --out list.txt`. Identity documents are never in a delete list unless you name them.
+- "Keep my passport and Aadhaar photos, delete other document scans." runs
+  `cyp find --kind image --check-content --tag document --not-tag 'id-*' --out list.txt`. `--check-content` reads only
+  the images the other filters match, each once (results are cached), with local OCR.
+- Every `cyp clean files` run checks the images in its list for identity documents first and leaves those out
+  (written to `logs/<stamp>-guarded-list.txt`). If the check can't run it refuses; `--no-id-guard` skips it.
 - "Delete old WhatsApp videos I sent." runs `cyp find --app whatsapp --kind video --tag sent-copy --before 6m --out list.txt`.
 - "Delete everything from groups I left." Without root WhatsApp's chat database can't be read, so `cyp wa-chats`
   lists chats by size and you get the exact Manage storage taps.

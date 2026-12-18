@@ -18,9 +18,13 @@ MRZ2 = "X0000000<0IND0001018F3001018<<<<<<<<<<<<<<00"
 
 # ---------- rule unit tests (strings only, no OCR) ----------
 def test_aadhaar():
-    assert {"id-aadhaar", "document"} <= classify(["GOVERNMENT OF INDIA", "1234 5678 9012"])
+    # card front: Government of India + a card field + the number
+    assert {"id-aadhaar", "document"} <= classify(["GOVERNMENT OF INDIA", "DOB: 01/01/2000", "MALE", "1234 5678 9012"])
     assert "id-aadhaar" in classify(["Aadhaar", "1234-5678-9012"])
-    assert "id-aadhaar" in classify(["Gover nment of India", "1234 56789012"])  # noisy spacing
+    assert "id-aadhaar" in classify(["Unique Identification Authority of India", "1234 5678 9012"])  # card back
+    assert "id-aadhaar" in classify(["Gover nment of India", "Fe male", "1234 56789012"])  # noisy spacing
+    # official memos and letters: Government of India + a number but no card field -> not an Aadhaar
+    assert "id-aadhaar" not in classify(["GOVERNMENT OF INDIA", "Delivery Memo", "Ref 1234 5678 9012"])
     assert "id-aadhaar" not in classify(["GOVERNMENT OF INDIA", "notice"])
     assert "id-aadhaar" not in classify(["Aadhaar", "123 4567 890"])
     assert "id-aadhaar" not in classify(["order 1234 5678 9012"])
@@ -96,7 +100,7 @@ def images():
     words = "the quick brown fox jumps over the lazy dog again and again today".split()
     page = [" ".join(words[i:i + 4]) for i in range(0, 12, 4)] * 4
     return {
-        CARD: _img(["GOVERNMENT OF INDIA", "Jane Doe", "1234 5678 9012"]),
+        CARD: _img(["GOVERNMENT OF INDIA", "Jane Doe", "DOB 01 01 2000", "1234 5678 9012"]),
         PAGE: _img(page, scale=0.9),
         BLANK: _img([]),
     }
@@ -231,3 +235,20 @@ def test_real_ocr_reads_line():
     one = np.full((200, 800, 3), 255, np.uint8)
     cv2.putText(one, "HELLO", (30, 120), cv2.FONT_HERSHEY_SIMPLEX, 2, (0, 0, 0), 3, cv2.LINE_AA)
     assert docs._ocr_lines(engine, one) == ([], 0.0)
+
+
+def test_streams_in_batches_and_paths_limits_reading(fake, db, images, monkeypatch):
+    _setup(fake, images)
+    monkeypatch.setattr(docs, "BATCH", 2)
+    first = sorted(images)[0]
+    c = docs.tag_documents(fake, db, paths=[first])        # targeted: exactly one image
+    assert c["candidates"] == 1
+    fake.calls.clear()
+    docs.tag_documents(fake, db)                           # the other 2 images, in batches of 2 -> 1 stream
+    streams = [c for c in fake.calls if "tar -cf - -T" in c[-1]]
+    assert len(streams) == 1
+    monkeypatch.setattr(docs, "BATCH", 1)
+    con = sqlite3.connect(db); con.execute("DELETE FROM ocr_seen"); con.commit(); con.close()
+    fake.calls.clear()
+    docs.tag_documents(fake, db)                           # 3 images, batches of 1 -> 3 streams
+    assert len([c for c in fake.calls if "tar -cf - -T" in c[-1]]) == 3

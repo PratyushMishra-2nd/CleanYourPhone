@@ -77,7 +77,7 @@ Filters (all combinable): `--since/--before 30d|2w|6m|1y|YYYY-MM-DD`, `--app`, `
 
 Recipes:
 - **"What's taking space since last month?"** `cyp index`, then `cyp find --since 1m --group-by app`, then drill into the biggest: `cyp find --since 1m --app whatsapp --group-by folder`, then `--top 20` for single files. Report the table; change nothing.
-- **"Keep my passport and Aadhaar photos, delete other document scans."** `cyp index`, `cyp tag-docs` (local OCR; tags only, text is never stored), then `cyp find --tag document --not-tag 'id-*' --out reports/list.txt`. Show the total and a sample of file names, then `cyp clean --dry-run files reports/list.txt`, then ask. Delete only after a yes.
+- **"Keep my passport and Aadhaar photos, delete other document scans."** `cyp index`, then `cyp find --kind image --check-content --tag document --not-tag 'id-*' --out reports/list.txt`. `--check-content` runs local OCR on only the images the other filters match, each once (cached; tags only, text is never stored). Narrow with `--app`, `--in` or `--before` first so it reads hundreds of images, not the whole phone. Don't run `cyp tag-docs` over everything. Show the total and a sample of file names, then `cyp clean --dry-run files reports/list.txt`, then ask. Delete only after a yes.
 - **"Delete old WhatsApp videos I sent."** `cyp find --app whatsapp --kind video --tag sent-copy --before 6m --out reports/list.txt`, show totals, dry run, ask. Use the user's own cutoff if they give one.
 - **"Delete everything from groups I left."** Without root this can't be done automatically: WhatsApp's chat database is encrypted, so files can't be mapped to chats. Run `cyp wa-chats` to show chats by size, let the user name the dead ones, then give the taps: WhatsApp > Settings > Storage and data > Manage storage > pick the chat > select all > delete (or long-press the chat > Delete chat).
 - **"Clear out old screenshots and blurry or duplicate photos."** `cyp find --tag screenshot --before 3m`, or `--tag blurry` / `--tag near-dup` (these tags exist after `cyp index --blur ... --near-dups ...` or `--import-review ...`). Show totals and ask.
@@ -85,6 +85,7 @@ Recipes:
 Rules for this section:
 - Always show the total (files and MB) and a few sample names, then get a yes before any delete. Deletion is only ever `cyp clean files <list>`, after `--dry-run`.
 - ID documents (`id-*` tags) are never in a delete list unless the user names them explicitly. Keep `--not-tag 'id-*'` on any document delete.
+- `cyp clean files` runs an ID guard by default: it checks the images in the list (only those not checked before) and leaves out ID documents, saving them to `logs/<stamp>-guarded-list.txt`. Tell the user how many were kept. Use `--no-id-guard` only when the user explicitly wants an ID document deleted. If the guard can't run (no OCR installed), the delete is refused; install `.[review]` rather than skipping the guard.
 - Never print OCR text or describe what an image shows. Present rows as file, size and date. The neutral review rules above still apply.
 - `--out` leaves out paths the tool refuses (app-private folders, the live WhatsApp database) and says how many.
 

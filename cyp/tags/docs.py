@@ -12,7 +12,9 @@ from the text first, so "GOVERN MENT OF  INDIA" and line breaks do not matter)
 
   tag          needs
   -----------  ---------------------------------------------------------------------------
-  id-aadhaar   one of: aadhaar, aadhar, आधार, unique identification authority, government of india
+  id-aadhaar   12 digits in 4-4-4 groups AND (aadhaar/aadhar/आधार/uidai/unique identification authority
+               OR "government of india" together with a card field: dob, date/year of birth, male, female)
+               ("government of india" + a number alone also matches official memos and letters)
                AND a 12-digit number in 4-4-4 groups (space or dash between groups optional)
   id-pan       "income tax department" or "permanent account number"
                AND a PAN pattern: 5 letters, 4 digits, 1 letter
@@ -50,7 +52,8 @@ MIN_COVERAGE = 0.25
 
 _SEEN_SCHEMA = "CREATE TABLE IF NOT EXISTS ocr_seen (path TEXT PRIMARY KEY, size INTEGER NOT NULL, mtime INTEGER NOT NULL)"
 
-_AADHAAR_WORDS = ("aadhaar", "aadhar", "आधार", "uniqueidentificationauthority", "governmentofindia")
+_AADHAAR_WORDS = ("aadhaar", "aadhar", "आधार", "uniqueidentificationauthority", "uidai")
+_AADHAAR_FRONT = ("dob", "d0b", "dateofbirth", "yearofbirth", "male", "female", "जन्मतिथि")
 _AADHAAR_NUM = re.compile(r"(?<!\d)\d{4}[\s-]?\d{4}[\s-]?\d{4}(?!\d)")
 _PAN_NUM = re.compile(r"(?<![A-Z0-9])[A-Z]{5}[0-9]{4}[A-Z](?![A-Z0-9])")
 _MRZ_CHARS = re.compile(r"^[A-Z0-9<]{42,46}$")
@@ -81,7 +84,9 @@ def classify(lines: list[str], coverage: float = 0.0) -> set[str]:
     joined = " ".join(lines)
     upper = joined.upper()
     tags: set[str] = set()
-    if any(w in squashed for w in _AADHAAR_WORDS) and _AADHAAR_NUM.search(joined):
+    aadhaar_words = any(w in squashed for w in _AADHAAR_WORDS) or (
+        "governmentofindia" in squashed and any(f in squashed for f in _AADHAAR_FRONT))
+    if aadhaar_words and _AADHAAR_NUM.search(joined):
         tags.add("id-aadhaar")
     if ("incometaxdepartment" in squashed or "permanentaccountnumber" in squashed) and (
             _PAN_NUM.search(upper) or any(_PAN_NUM.search(ln.upper()) for ln in lines)):
@@ -144,25 +149,34 @@ def _ocr_lines(engine, mat) -> tuple[list[str], float]:
     return lines, min(1.0, area / float(max(1, w * h)))
 
 
-def _candidates(con: sqlite3.Connection, folders: list[str]) -> dict[str, tuple[int, int]]:
+def _candidates(con: sqlite3.Connection, folders: list[str], only: set | None = None) -> dict[str, tuple[int, int]]:
     if con.execute("SELECT 1 FROM files LIMIT 1").fetchone() is None:
         raise NoIndexError("The phone index is empty. Run `cyp index` first, then `cyp tag-docs`.")
     out = {}
     for path, size, mtime in con.execute("SELECT path, size, mtime FROM files WHERE kind = 'image'"):
-        if "\n" in path or not any(path.startswith(f) for f in folders):
+        if "\n" in path:
+            continue
+        if only is not None:
+            if path not in only:  # targeted check: exactly these files, wherever they are
+                continue
+        elif not any(path.startswith(f) for f in folders):
             continue
         out[path] = (int(size), int(mtime))
     return out
 
 
-def tag_documents(adb, index_db: str, *, folders: list[str] | None = None, max_side: int = 1280) -> dict:
+def tag_documents(adb, index_db: str, *, folders: list[str] | None = None, paths=None, max_side: int = 1280) -> dict:
+    """Tag images as ID documents / documents. `paths` limits the check to exactly those files (targeted
+    check: read only what a query or a delete list is about); otherwise every image in `folders`.
+    Each image is read at most once while unchanged (ocr_seen cache)."""
     counts = {"candidates": 0, "scanned": 0, "skipped_unchanged": 0, "tagged_id": 0,
               "tagged_document": 0, "unreadable": 0, "truncated": False}
     con = indexdb.connect(index_db)
     try:
         con.execute(_SEEN_SCHEMA)
         con.commit()
-        cands = _candidates(con, list(folders) if folders else DEFAULT_FOLDERS)
+        only = {p for p in paths} if paths is not None else None
+        cands = _candidates(con, list(folders) if folders else DEFAULT_FOLDERS, only)
         counts["candidates"] = len(cands)
         seen = {p: (s, m) for p, s, m in con.execute("SELECT path, size, mtime FROM ocr_seen")}
         todo = [p for p in sorted(cands) if seen.get(p) != cands[p]]
@@ -177,9 +191,20 @@ def tag_documents(adb, index_db: str, *, folders: list[str] | None = None, max_s
     return counts
 
 
+BATCH = 150  # images per tar stream: a dropped connection costs at most one batch
+
+
 def _scan(adb, con, todo, cands, counts, max_side) -> None:
     from ..review import detect as detect_mod
     engine = _make_ocr()
+    for i in range(0, len(todo), BATCH):
+        batch = todo[i:i + BATCH]
+        _scan_batch(adb, con, batch, cands, counts, max_side, engine, detect_mod)
+        if counts["truncated"]:
+            return  # stop; everything read so far is saved and is skipped next run
+
+
+def _scan_batch(adb, con, todo, cands, counts, max_side, engine, detect_mod) -> None:
     _stream._push_todo(adb, todo)
     proc = adb.exec_out(f"tar -cf - -T {_stream.PHONE_TODO} 2>/dev/null")
     got = 0
@@ -237,3 +262,13 @@ def _record(con, path, size, mtime, tags: set[str]) -> None:
                     [(path, t) for t in sorted(tags)])
     con.execute("INSERT OR REPLACE INTO ocr_seen(path, size, mtime) VALUES (?,?,?)", (path, size, mtime))
     con.commit()
+
+
+def id_documents(index_db: str, paths) -> set:
+    """Which of `paths` are tagged as an ID document (any id-* tag). Read-only."""
+    con = indexdb.connect(index_db)
+    try:
+        want = set(paths)
+        return {p for (p,) in con.execute("SELECT DISTINCT path FROM tags WHERE tag LIKE 'id-%'") if p in want}
+    finally:
+        con.close()

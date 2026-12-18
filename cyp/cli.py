@@ -39,7 +39,9 @@ def build_parser() -> argparse.ArgumentParser:
     cs = c.add_subparsers(dest="action", required=True, metavar="action")
     dry = dict(action="store_true", default=argparse.SUPPRESS, help="show what would happen, change nothing")
     cs.add_parser("caches", help="clear all app caches").add_argument("--dry-run", **dry)
-    f = cs.add_parser("files", help="delete the phone paths listed in a file")
+    f = cs.add_parser("files", help="delete the phone paths listed in a file (ID documents are kept out automatically)")
+    f.add_argument("--no-id-guard", action="store_true",
+                   help="skip reading the listed images for ID documents (Aadhaar, PAN, passport...) before deleting")
     f.add_argument("list")
     f.add_argument("--dry-run", **dry)
     m = cs.add_parser("move", help="copy listed files to this computer, verify size, then delete on the phone")
@@ -83,6 +85,9 @@ def build_parser() -> argparse.ArgumentParser:
     fd.add_argument("--top", type=int, metavar="N", help="only the largest N files")
     fd.add_argument("--sort", choices=["size", "date"], default="size")
     fd.add_argument("--out", metavar="LIST", help="write matching paths for `cyp clean files`")
+    fd.add_argument("--check-content", action="store_true",
+                    help="first read the matching images (only those, each at most once) so content tags like "
+                         "document / id-* are complete; needs the phone and pip install .[review]")
 
     td = sub.add_parser("tag-docs", help="tag document scans and ID documents in the index (local OCR, no text stored)")
     td.add_argument("--db", help="index file (default: <root>/reports/index.db)")
@@ -111,6 +116,19 @@ def main(argv: Optional[List[str]] = None, adb: Optional[Adb] = None) -> int:
         if args.cmd == "find":
             from .find import FindError, run_find
             db = args.db or str(root / "reports" / "index.db")
+            filters = dict(since=args.since, before=args.before, apps=args.app, kinds=args.kind,
+                           prefixes=args.prefix, name=args.name, min_size=args.min_size, max_size=args.max_size,
+                           tags=args.tag, not_tags=args.not_tag)
+            if args.check_content:
+                from .find import image_targets
+                from .idguard import GuardUnavailable, check_content
+                try:
+                    targets = image_targets(db, **filters)
+                    print(f"reading content of {len(targets)} matching images (only these)...")
+                    check_content(adb or make_adb(args), db, targets)
+                except (GuardUnavailable, FindError) as e:
+                    print(f"error: {e}", file=sys.stderr)
+                    return 2
             try:
                 return run_find(db, group_by=args.group_by, top=args.top, out=args.out, sort=args.sort,
                                 stale_ok=args.stale_ok, since=args.since, before=args.before, apps=args.app,
@@ -174,7 +192,25 @@ def main(argv: Optional[List[str]] = None, adb: Optional[Adb] = None) -> int:
             if args.action == "caches":
                 clean.clean_caches(adb, logs, dry)
             elif args.action == "files":
-                clean.clean_files(adb, args.list, logs, dry)
+                lst = args.list
+                if not args.no_id_guard:
+                    from .idguard import GuardUnavailable, guard
+                    paths = clean.read_list(lst)
+                    clean.check_paths(paths)
+                    try:
+                        keep, removed = guard(adb, str(root / "reports" / "index.db"), paths)
+                    except GuardUnavailable as e:
+                        print(f"Refusing: the ID guard could not check the images in this list ({e}).\n"
+                              "Fix that, or pass --no-id-guard if you are sure there are no ID documents.",
+                              file=sys.stderr)
+                        return 2
+                    if removed:
+                        from .report import log_stamp
+                        logs.mkdir(parents=True, exist_ok=True)
+                        lst = str(logs / f"{log_stamp()}-guarded-list.txt")
+                        with open(lst, "w", encoding="utf-8", newline="\n") as fh:
+                            fh.writelines(p + "\n" for p in keep)
+                clean.clean_files(adb, lst, logs, dry)
             elif args.action == "move":
                 clean.clean_move(adb, args.list, args.dest, logs, dry)
             else:
