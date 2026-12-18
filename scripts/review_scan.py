@@ -4,7 +4,9 @@ Finds images a user would likely want to review privately and adds them to the
 neutral review list. Output has NO labels or scores: just path, size, modified time,
 so the review list never says why a file is on it.
 
-usage: python -I review_scan.py <imgs.tar> <out.csv>
+usage: python -I review_scan.py <imgs.tar | -> <out.csv>
+       "-" reads the tar from stdin, so images can stream straight from the phone
+       without ever touching disk (see scripts/stream_review.sh).
 """
 import csv
 import sys
@@ -32,7 +34,8 @@ def main(tar_path, out_csv):
         w = csv.writer(fh)
         w.writerow(["phone_path", "bytes", "mtime"])
         try:
-            n, hits, bad = _scan(tarfile.open(tar_path, "r|"), det, w, t0)
+            src = tarfile.open(fileobj=sys.stdin.buffer, mode="r|") if tar_path == "-" else tarfile.open(tar_path, "r|")
+            n, hits, bad = _scan(src, det, w, t0)
         except (tarfile.ReadError, EOFError, OSError) as e:
             print(f"tar ended early ({e}); results so far are saved. Re-pull to scan the rest.")
             return

@@ -13,7 +13,7 @@ Scripts live in the CleanYourPhone repo. Set `REPO` to its path (clone https://g
 2. **Every deletion goes through a list the user approved.** Never delete by pattern on the fly.
 3. **Never `pm uninstall`.** Only `pm disable-user` via `scripts/clean.sh disable`, so `scripts/restore.sh` can undo it. Never edit `lists/never-touch.txt` to get past a block.
 4. **The review list is neutral.** It merges big files and the local classifier's picks with no labels, scores or reasons. Never describe, guess at, or comment on what a file in it contains. Never open, view or display those images. Present rows as file, size, date, and ask keep or delete.
-5. **Private data stays local.** Images go into one tar outside the repo, are read in memory by `review_scan.py`, and the tar is deleted after. Nothing is uploaded. Reports and logs are git-ignored.
+5. **Private data stays local.** Images stream from the phone straight into `review_scan.py` in memory (`stream_review.sh`); nothing is written to disk but paths. Nothing is uploaded. Reports and logs are git-ignored.
 6. **App-private data is out of reach without root** (WhatsApp message text, other apps' storage). Say so and give tap steps instead of trying.
 7. Clean up temp files on the phone (`/data/local/tmp/cyp*`) and the computer when done.
 
@@ -31,10 +31,9 @@ scripts/dupes.sh         # byte-identical files, hashed on the phone
 ```
 Optional, only if the user agrees to the private review pass:
 ```
-scripts/pull_images.sh ~/cyp-work
-python -I scripts/review_scan.py ~/cyp-work/imgs.tar ~/cyp-work/candidates.csv   (venv with: pip install -r requirements.txt)
+scripts/stream_review.sh ~/cyp-work/candidates.csv <venv-python>   # streams phone -> classifier, nothing hits disk
 python -I scripts/build_review.py "$(cat reports/LATEST)" ~/cyp-work/candidates.csv
-rm ~/cyp-work/imgs.tar
+(fallback if streaming breaks: scripts/pull_images.sh ~/cyp-work, then review_scan.py on the tar, then delete the tar)
 ```
 Without it: `python -I scripts/build_review.py "$(cat reports/LATEST)"` (big files only).
 
@@ -49,7 +48,7 @@ One table, biggest win first: category, space, risk, what happens. Categories:
 | Old WhatsApp chat backups (`Databases/msgstore-YYYY-MM-DD.*`) | delete all but `msgstore.db.crypt14` | none |
 | WhatsApp media older than N days | approved list | user reviews |
 | WhatsApp `Sent/` copies | approved list | low, the recipient still has them |
-| Exact duplicates | `dupes-extra-copies.txt` (one copy always kept) | none |
+| Exact duplicates | `dupes-extra-copies.txt` (one copy always kept, the one in DCIM/Pictures/Documents first; hidden app folders never scanned) | none |
 | Files to review (big files + classifier picks, merged) | per-row keep/delete | user decides each |
 | Old APKs, downloads older than 90 days | approved list | low |
 | Preinstalled bloat | `clean.sh disable`, `safe` rows by default, `ask` rows only if the user says | low, reversible |
@@ -57,7 +56,8 @@ One table, biggest win first: category, space, risk, what happens. Categories:
 End with total space recoverable and free space before -> after.
 
 ### 4. Act on what the user approved
-- Write the approved paths to a list file in the report folder, then `scripts/clean.sh files <list>`.
+- Write the approved paths to a list file in the report folder, run `scripts/clean.sh --dry-run files <list>`, show the count and MB, then `scripts/clean.sh files <list>`.
+- Inside `while read` loops, every `adb` call needs `</dev/null` or it eats the rest of the list.
 - Offer `scripts/clean.sh move <list> <pc folder>` for anything the user is unsure about.
 - For the review list: show `review.md`, collect the numbers to delete, write only those paths.
 - Bloat: write chosen packages to a file, `scripts/clean.sh disable <file>`. Report the undo command.

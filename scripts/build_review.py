@@ -16,7 +16,7 @@ def load_big(path):
     if os.path.exists(path):
         for line in open(path, encoding="utf-8"):
             parts = line.rstrip("\n").split("|", 2)
-            if len(parts) == 3 and parts[0].isdigit():
+            if len(parts) == 3 and parts[0].isdigit() and "/Databases/" not in parts[2]:
                 rows[norm(parts[2])] = (int(parts[0]), int(parts[1]))
     return rows
 
