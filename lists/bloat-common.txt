@@ -26,3 +26,10 @@ com.samsung.android.app.spage          ask      Samsung Free / Bixby home
 com.samsung.android.game.gamehome      ask      Samsung Game Launcher
 com.glance.internet                    safe     Glance lockscreen content/ads
 com.heytap.market                      ask      Oppo/Realme App Market
+com.google.android.apps.wellbeing      ask      Digital Wellbeing
+com.samsung.android.bixby.agent        ask      Samsung Bixby voice
+com.samsung.android.themestore         ask      Samsung Theme store
+com.samsung.android.spay               ask      Samsung Pay / Wallet
+com.miui.miservice                     ask      Xiaomi Services & feedback
+com.oneplus.opbackup                   ask      OnePlus backup (if you use Google backup)
+net.one97.paytm                        ask      Paytm preinstall (India variants)

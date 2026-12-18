@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Read-only scan. Changes nothing on the phone. Writes reports/<serial-date>/scan.txt
 # usage: scripts/scan.sh            (uses scripts/connect.sh to find the phone)
-set -euo pipefail
+set -uo pipefail   # read-only and best-effort: one failing find must not stop the report
 export MSYS_NO_PATHCONV=1  # Git Bash on Windows: stop rewriting /data/... phone paths
 cd "$(dirname "$0")/.."
 export ANDROID_SERIAL="${ANDROID_SERIAL:-$(scripts/connect.sh)}"
@@ -32,9 +32,8 @@ echo "## WhatsApp 'Sent' copies (MB)"
 adb shell "for t in Video Documents Images; do du -sm \"$WA/Media/WhatsApp \$t/Sent\" 2>/dev/null; done"
 echo
 echo "## WhatsApp media by age"
-for a in 365 180 90; do
-  adb shell "find '$WA/Media' -type f -mtime +$a -exec stat -c %s {} + 2>/dev/null" \
-    | awk -v a=$a '{s+=$1;n++} END{printf "older than %d days: %d files, %d MB\n",a,n,s/1048576}'
+for a in 365 180 90; do   # toybox "find -exec {} +" silently drops batches: always use -print0 | xargs -0
+  adb shell "find '$WA/Media' -type f -mtime +$a -print0 2>/dev/null | xargs -0 stat -c %s 2>/dev/null | awk '{s+=\$1;n++} END{printf \"older than $a days: %d files, %d MB\\n\",n,s/1048576}'"
 done
 echo
 echo "## WhatsApp chat backups (only the newest msgstore.db.crypt14 is needed)"
@@ -43,6 +42,13 @@ adb shell "ls -l '$WA/Databases/' 2>/dev/null" | awk 'NF>=8 {printf "%6d MB  %s\
 echo
 echo "## App storage and cache"
 adb shell dumpsys diskstats | "$PY" -I scripts/diskstats.py 15
+
+echo
+echo "## Game asset packs (Android/obb, MB): deleting forces a re-download in the game"
+adb shell 'du -sm /sdcard/Android/obb/* 2>/dev/null | sort -rn | head -5'
+echo
+echo "## Thumbnail caches (MB): safe, regenerate"
+adb shell 'find /sdcard/ -type d -name ".thumbnails" -not -path "*/Android/data/*" -exec du -sm {} + 2>/dev/null'
 
 echo
 echo "## Old APKs and downloads older than 90 days"
@@ -60,7 +66,7 @@ echo "user-installed apps: $(adb shell pm list packages -3 | wc -l)"
 } | tee "$out/scan.txt"
 
 # Big files feed the review list; kept separate as data.
-adb shell 'find /sdcard/ -type f -size +100M -not -path "*/Android/data/*" -exec stat -c "%s|%Y|%n" {} + 2>/dev/null' \
+adb shell 'find /sdcard/ -type f -size +100M -not -path "*/Android/data/*" -print0 2>/dev/null | xargs -0 stat -c "%s|%Y|%n" 2>/dev/null' \
   | tr -d '\r' > "$out/big-files.txt"
 echo
 echo "Saved: $out/scan.txt  ($(wc -l < "$out/big-files.txt") files over 100 MB in big-files.txt)"

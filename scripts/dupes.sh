@@ -9,7 +9,7 @@ out=$(cat reports/LATEST)
 
 adb shell 'cd /sdcard/ && T=/data/local/tmp/cyp
 find Android/media DCIM Pictures Download Documents Movies Music -type f -size +50k -not -name ".nomedia" \
-  -exec stat -c "%s|%n" {} + 2>/dev/null > $T.sz
+  -print0 2>/dev/null | xargs -0 stat -c "%s|%n" 2>/dev/null > $T.sz
 cut -d"|" -f1 $T.sz | sort | uniq -d > $T.dsz
 grep -F -f $T.dsz $T.sz | while IFS="|" read s n; do
   [ "${#s}" -gt 0 ] && echo "$s|$(md5sum "$n" | cut -c1-32)|/sdcard/$n"

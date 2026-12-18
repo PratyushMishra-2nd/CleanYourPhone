@@ -43,7 +43,9 @@ One table, biggest win first: category, space, risk, what happens. Categories:
 
 | Category | Action | Risk |
 |---|---|---|
-| App caches | `clean.sh caches` | none |
+| App caches | `clean.sh caches` | none (apps feel slower for a day while they rebuild; say so, and don't suggest doing it often) |
+| Thumbnail caches (`.thumbnails`) | approved list | none, regenerate |
+| Game asset packs (`Android/obb`) | report only; delete only if the game is uninstalled or the user accepts a re-download | low |
 | Old WhatsApp chat backups (`Databases/msgstore-YYYY-MM-DD.*`) | delete all but `msgstore.db.crypt14` | none |
 | WhatsApp media older than N days | approved list | user reviews |
 | WhatsApp `Sent/` copies | approved list | low, the recipient still has them |
@@ -62,6 +64,11 @@ End with total space recoverable and free space before -> after.
 
 ### 5. Verify and close
 Re-run the storage line of `scan.sh` (or `adb shell df -h /storage/emulated`), report before -> after, list what was done, delete temp files.
+
+### Optional extras (offer, never default)
+- Ad-blocking Private DNS: `adb shell settings put global private_dns_mode hostname` and `adb shell settings put global private_dns_specifier dns.adguard-dns.com`. Undo: `private_dns_mode opportunistic`. Ask first: some work/college Wi-Fi blocks custom DNS.
+- Battery: point the user to Settings > Battery > usage per app before disabling anything for battery reasons.
+- Never suggest RAM cleaners or task killers; Android manages memory itself.
 
 ## Things only the user can do (give steps)
 - Delete whole dead WhatsApp chats: WhatsApp > Settings > Storage and data > Manage storage > pick chat > select all > delete. Or long-press chat > Delete chat.

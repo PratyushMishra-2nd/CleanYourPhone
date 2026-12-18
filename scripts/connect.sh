@@ -5,7 +5,7 @@
 set -euo pipefail
 export MSYS_NO_PATHCONV=1  # Git Bash on Windows: stop rewriting /data/... phone paths
 
-existing=$(adb devices | awk 'NR>1 && $2=="device" && $1 ~ /:[0-9]+$/ {print $1; exit}')
+existing=$(adb devices | awk 'NR>1 && $2=="device" {print $1; exit}')  # USB or Wi-Fi
 if [ -n "${existing:-}" ]; then echo "$existing"; exit 0; fi
 
 for _ in 1 2 3 4 5; do
