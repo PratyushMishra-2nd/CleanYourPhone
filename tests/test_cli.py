@@ -70,3 +70,56 @@ def test_adb_quoting_helper():
     assert q("$x`y`") == "'$x`y`'"
     assert q("a|b") == "'a|b'"
     assert q("plain/path.txt") == "plain/path.txt"
+
+
+def test_new_subcommand_help():
+    for argv in (["index"], ["find"], ["tag-docs"], ["wa-chats"]):
+        with pytest.raises(SystemExit) as e:
+            cli.main(argv + ["--help"])
+        assert e.value.code == 0
+
+
+def test_index_then_find_end_to_end(tmp_path, fake, capsys):
+    fake.on_shell(r"^find /sdcard/ ", "1048576|1700000000|/sdcard/Download/a b.pdf\n2048|1700000000|/sdcard/.hid/x\n")
+    base = ["--root", str(tmp_path)]
+    assert cli.main(base + ["index"], adb=fake) == 0
+    assert "indexed 1 files" in capsys.readouterr().out
+    lst = tmp_path / "l.txt"
+    assert cli.main(base + ["find", "--app", "downloads", "--kind", "document", "--out", str(lst)], adb=fake) == 0
+    assert lst.read_text(encoding="utf-8") == "/sdcard/Download/a b.pdf\n"
+    assert "total: 1 files, 1.0 MB" in capsys.readouterr().out
+    assert cli.main(base + ["find", "--since", "banana"]) == 2
+    assert [c for c in fake.calls if "rm" in c[-1].split()] == []
+
+
+def test_find_needs_no_phone(tmp_path, capsys):
+    assert cli.main(["--root", str(tmp_path), "find"]) == 1
+    assert "cyp index" in capsys.readouterr().out
+
+
+def test_tag_docs_and_wa_chats_hints_when_modules_missing(tmp_path, fake, monkeypatch, capsys):
+    import sys
+    monkeypatch.setitem(sys.modules, "cyp.tags.docs", None)
+    monkeypatch.setitem(sys.modules, "cyp.whatsapp", None)
+    assert cli.main(["--root", str(tmp_path), "tag-docs"], adb=fake) == 2
+    assert "tag-docs needs" in capsys.readouterr().err
+    assert cli.main(["--root", str(tmp_path), "wa-chats"], adb=fake) == 2
+    assert "wa-chats needs" in capsys.readouterr().err
+
+
+def test_tag_docs_and_wa_chats_call_modules(tmp_path, fake, monkeypatch, capsys):
+    import sys
+    import types
+    seen = {}
+    docs = types.ModuleType("cyp.tags.docs")
+    docs.tag_documents = lambda adb, db, *, folders=None, max_side=1280: seen.update(db=db, folders=folders) or {"tagged": 3}
+    wa = types.ModuleType("cyp.whatsapp")
+    wa.chat_storage = lambda adb: [{"name": "Small", "size_bytes": 1048576}, {"name": "Big Group", "size_bytes": 5 * 1048576, "size_text": "5 MB"}]
+    monkeypatch.setitem(sys.modules, "cyp.tags.docs", docs)
+    monkeypatch.setitem(sys.modules, "cyp.whatsapp", wa)
+    base = ["--root", str(tmp_path)]
+    assert cli.main(base + ["tag-docs", "--folders", "/sdcard/Download"], adb=fake) == 0
+    assert seen["folders"] == ["/sdcard/Download"] and seen["db"].endswith("index.db")
+    assert cli.main(base + ["wa-chats"], adb=fake) == 0
+    out = capsys.readouterr().out
+    assert out.index("Big Group") < out.index("Small") and "total: 2 chats, 6 MB" in out

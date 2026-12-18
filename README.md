@@ -44,6 +44,21 @@ Python 3.10 or newer, and a coding assistant (Claude Code, Codex, Gemini CLI...)
 
 **Claude Code users:** copy `skill/phone-clean` into `~/.claude/skills/` and type `/phone-clean`.
 
+## Ask in plain language
+
+Run `cyp index` once, then just say what you want; the assistant turns it into `cyp find` filters, shows totals,
+and deletes only after you say yes.
+
+- "What's taking space since last month?" runs `cyp find --since 1m --group-by app`.
+- "Keep my passport and Aadhaar photos, delete other document scans." runs `cyp tag-docs`, then
+  `cyp find --tag document --not-tag 'id-*' --out list.txt`. Identity documents are never in a delete list unless you name them.
+- "Delete old WhatsApp videos I sent." runs `cyp find --app whatsapp --kind video --tag sent-copy --before 6m --out list.txt`.
+- "Delete everything from groups I left." Without root WhatsApp's chat database can't be read, so `cyp wa-chats`
+  lists chats by size and you get the exact Manage storage taps.
+
+The index is a local SQLite file (`reports/index.db`, git-ignored) holding paths, sizes, dates and tags only, never file contents.
+`cyp find` never deletes; `--out` writes a list for `cyp clean files`, which has `--dry-run` and refuses protected paths.
+
 ## By hand
 
 ```bash
@@ -54,6 +69,8 @@ cyp scan                               # read-only report -> reports/<phone>-<da
 cyp dupes                              # duplicates -> dupes-extra-copies.txt
 cyp review --out cand.csv              # optional: local image pass (needs .[review])
 cyp review-list --candidates cand.csv  # neutral list of files to review (path, size, date)
+cyp index                              # local index of every file (metadata only)
+cyp find --since 1m --group-by app     # what grew recently; see `cyp find --help`
 cyp clean caches                       # clear app caches
 cyp clean files   my-list.txt          # delete paths you approved
 cyp clean move    my-list.txt ~/phone-backup   # copy to computer, verify, then delete on the phone

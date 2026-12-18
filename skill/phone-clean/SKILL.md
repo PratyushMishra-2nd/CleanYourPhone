@@ -69,6 +69,25 @@ Re-run `python -m cyp scan` (or `adb shell df -h /storage/emulated`), report bef
 - Battery: point the user to Settings > Battery > usage per app before disabling anything for battery reasons.
 - Never suggest RAM cleaners or task killers; Android manages memory itself.
 
+## Plain-language requests
+
+When the user asks in their own words ("what's taking space?", "delete old stuff from X"), translate the sentence into `cyp find` filters yourself. The tool underneath is the local phone index: `cyp index` lists every file once (metadata and tags only, no contents), `cyp find` queries it and never deletes. `cyp find` warns when the index is older than 24h; re-run `cyp index`.
+
+Filters (all combinable): `--since/--before 30d|2w|6m|1y|YYYY-MM-DD`, `--app`, `--kind`, `--in /sdcard/...`, `--name 'GLOB'`, `--min-size/--max-size 10M`, `--tag`, `--not-tag` (trailing `*` ok), `--group-by app|kind|folder|month|tag`, `--top N`, `--sort size|date`, `--out list.txt`. Apps: whatsapp, whatsapp-business, telegram, camera, screenshots, downloads, documents, instagram, snapchat, music, movies, other. Kinds: image, video, audio, document, archive, apk, other. Tags: document, id-* (ID documents), screenshot, sent-copy, review, near-dup, blurry.
+
+Recipes:
+- **"What's taking space since last month?"** `cyp index`, then `cyp find --since 1m --group-by app`, then drill into the biggest: `cyp find --since 1m --app whatsapp --group-by folder`, then `--top 20` for single files. Report the table; change nothing.
+- **"Keep my passport and Aadhaar photos, delete other document scans."** `cyp index`, `cyp tag-docs` (local OCR; tags only, text is never stored), then `cyp find --tag document --not-tag 'id-*' --out reports/list.txt`. Show the total and a sample of file names, then `cyp clean --dry-run files reports/list.txt`, then ask. Delete only after a yes.
+- **"Delete old WhatsApp videos I sent."** `cyp find --app whatsapp --kind video --tag sent-copy --before 6m --out reports/list.txt`, show totals, dry run, ask. Use the user's own cutoff if they give one.
+- **"Delete everything from groups I left."** Without root this can't be done automatically: WhatsApp's chat database is encrypted, so files can't be mapped to chats. Run `cyp wa-chats` to show chats by size, let the user name the dead ones, then give the taps: WhatsApp > Settings > Storage and data > Manage storage > pick the chat > select all > delete (or long-press the chat > Delete chat).
+- **"Clear out old screenshots and blurry or duplicate photos."** `cyp find --tag screenshot --before 3m`, or `--tag blurry` / `--tag near-dup` (these tags exist after `cyp index --blur ... --near-dups ...` or `--import-review ...`). Show totals and ask.
+
+Rules for this section:
+- Always show the total (files and MB) and a few sample names, then get a yes before any delete. Deletion is only ever `cyp clean files <list>`, after `--dry-run`.
+- ID documents (`id-*` tags) are never in a delete list unless the user names them explicitly. Keep `--not-tag 'id-*'` on any document delete.
+- Never print OCR text or describe what an image shows. Present rows as file, size and date. The neutral review rules above still apply.
+- `--out` leaves out paths the tool refuses (app-private folders, the live WhatsApp database) and says how many.
+
 ## Things only the user can do (give steps)
 - Delete whole dead WhatsApp chats: WhatsApp > Settings > Storage and data > Manage storage > pick chat > select all > delete. Or long-press chat > Delete chat.
 - Clear one app's private storage: Settings > Apps > app > Storage > Clear storage (logs out of that app).

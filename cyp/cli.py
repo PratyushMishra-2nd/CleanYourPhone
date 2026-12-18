@@ -59,6 +59,36 @@ def build_parser() -> argparse.ArgumentParser:
     v.add_argument("--cache", help="cache database (default: <root>/reports/review-cache.db)")
     v.add_argument("--near-dups", help="optional CSV for near-duplicate pairs")
     v.add_argument("--blur", help="optional CSV for blurry photos")
+
+    ix = sub.add_parser("index", help="list every file on the phone into a local index (metadata only)")
+    ix.add_argument("--db", help="index file (default: <root>/reports/index.db)")
+    ix.add_argument("--import-review", metavar="REVIEW_CACHE_DB", help="tag files flagged in the review cache `review`")
+    ix.add_argument("--near-dups", metavar="CSV", help="tag near-duplicates (all but the first of each group)")
+    ix.add_argument("--blur", metavar="CSV", help="tag blurry photos")
+
+    fd = sub.add_parser("find", help="query the index (read-only); --out writes a list for `clean files`")
+    fd.add_argument("--db", help="index file (default: <root>/reports/index.db)")
+    fd.add_argument("--since", metavar="DUR|DATE", help="modified within 30d, 2w, 6m, 1y or since YYYY-MM-DD")
+    fd.add_argument("--before", metavar="DUR|DATE", help="modified longer ago than 30d, 6m... or before YYYY-MM-DD")
+    fd.add_argument("--app", action="append", default=[], help="whatsapp, telegram, camera, screenshots... (repeatable)")
+    fd.add_argument("--kind", action="append", default=[], help="image, video, audio, document, archive, apk, other (repeatable)")
+    fd.add_argument("--in", dest="prefix", action="append", default=[], metavar="PATH", help="/sdcard/... prefix (repeatable)")
+    fd.add_argument("--name", help="glob on the file name, case-insensitive, e.g. 'IMG_*.jpg'")
+    fd.add_argument("--min-size", help="e.g. 10M, 1G")
+    fd.add_argument("--max-size", help="e.g. 500K")
+    fd.add_argument("--tag", action="append", default=[], help="required tag; trailing * allowed (repeatable)")
+    fd.add_argument("--not-tag", action="append", default=[], help="excluded tag; trailing * allowed (repeatable)")
+    fd.add_argument("--stale-ok", action="store_true", help="do not warn when the index is older than 24h")
+    fd.add_argument("--group-by", choices=["app", "kind", "folder", "month", "tag"], help="summary table by MB")
+    fd.add_argument("--top", type=int, metavar="N", help="only the largest N files")
+    fd.add_argument("--sort", choices=["size", "date"], default="size")
+    fd.add_argument("--out", metavar="LIST", help="write matching paths for `cyp clean files`")
+
+    td = sub.add_parser("tag-docs", help="tag document scans and ID documents in the index (local OCR, no text stored)")
+    td.add_argument("--db", help="index file (default: <root>/reports/index.db)")
+    td.add_argument("--folders", nargs="+", help="phone folders to look at (default: the module's choice)")
+
+    sub.add_parser("wa-chats", help="WhatsApp storage per chat, largest first")
     return p
 
 
@@ -78,12 +108,59 @@ def main(argv: Optional[List[str]] = None, adb: Optional[Adb] = None) -> int:
             print(f"review list: {n} files, {total / 1048576:.0f} MB -> {report / 'review.csv'}")
             return 0
 
+        if args.cmd == "find":
+            from .find import FindError, run_find
+            db = args.db or str(root / "reports" / "index.db")
+            try:
+                return run_find(db, group_by=args.group_by, top=args.top, out=args.out, sort=args.sort,
+                                stale_ok=args.stale_ok, since=args.since, before=args.before, apps=args.app,
+                                kinds=args.kind, prefixes=args.prefix, name=args.name, min_size=args.min_size,
+                                max_size=args.max_size, tags=args.tag, not_tags=args.not_tag)
+            except FindError as e:
+                print(f"error: {e}", file=sys.stderr)
+                return 2
+
         adb = adb or make_adb(args)
         if args.cmd == "connect":
             print(adb.serial)
         elif args.cmd == "scan":
             from .scan import run_scan
             run_scan(adb, root, _lists(args))
+        elif args.cmd == "index":
+            from .index import build_index
+            db = args.db or str(root / "reports" / "index.db")
+            r = build_index(adb, db, review_db=args.import_review, near_dups_csv=args.near_dups, blur_csv=args.blur)
+            print(f"indexed {r['files']} files, {r['bytes'] / 1048576:,.0f} MB ({r['removed']} stale removed) -> {db}")
+            for k in ("review", "near-dup", "blurry"):
+                if k in r:
+                    print(f"  tagged {r[k]} files {k}")
+        elif args.cmd == "tag-docs":
+            try:
+                from .tags.docs import tag_documents
+            except ImportError as e:
+                print(f"tag-docs needs the document tagger, which is not available here ({e}).\n"
+                      "Update the repo, and install the review extras: pip install .[review]", file=sys.stderr)
+                return 2
+            db = args.db or str(root / "reports" / "index.db")
+            res = tag_documents(adb, db, folders=args.folders)
+            print(f"tag-docs: {res}")
+        elif args.cmd == "wa-chats":
+            try:
+                from .whatsapp import chat_storage
+            except ImportError as e:
+                print(f"wa-chats needs the WhatsApp module, which is not available here ({e}).\n"
+                      "Update the repo (git pull).", file=sys.stderr)
+                return 2
+            print("Heads-up: WhatsApp will open on the phone, go to Storage > Free up storage > See all, and\n"
+                  "scroll by itself for 1-3 minutes, then go back. It only reads the screen; nothing is deleted.\n"
+                  "Don't touch the phone until it finishes. Unlock WhatsApp first if it has a fingerprint lock.",
+                  file=sys.stderr, flush=True)
+            chats = sorted(chat_storage(adb), key=lambda c: -(c.get("size_bytes") or 0))
+            print(f"{'size':>10}  chat")
+            for c in chats:
+                b = c.get("size_bytes") or 0
+                print(f"{c.get('size_text') or f'{b / 1048576:,.1f} MB':>10}  {c.get('name', '?')}")
+            print(f"total: {len(chats)} chats, {sum(c.get('size_bytes') or 0 for c in chats) / 1048576:,.0f} MB")
         elif args.cmd == "dupes":
             from .dupes import run_dupes
             from .report import latest_report
