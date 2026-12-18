@@ -108,7 +108,7 @@ def classify(lines: list[str], coverage: float = 0.0) -> set[str]:
     return tags
 
 
-GPU_MEM_LIMIT = 2 * 1024 ** 3   # bytes of GPU memory the OCR may use
+GPU_MEM_LIMIT = 3 * 1024 ** 3   # bytes of GPU memory the OCR may use (one image over it -> that image on the CPU)
 
 
 def _on_gpu(engine) -> bool:
@@ -276,11 +276,12 @@ def _scan(adb, con, todo, cands, counts, max_side) -> None:
     from ..review import detect as detect_mod
     engine = _make_ocr()
     left = list(todo)
+    spare: dict = {}
     started, read = time.monotonic(), 0
     while left:
         counts["truncated"] = False
         batch = left[:BATCH]
-        done, engine = _scan_batch(adb, con, batch, cands, counts, max_side, engine, detect_mod)
+        done, engine = _scan_batch(adb, con, batch, cands, counts, max_side, engine, detect_mod, spare)
         read += len(done)
         left = [p for p in left if p not in done]
         if not done:
@@ -302,10 +303,11 @@ def _scan(adb, con, todo, cands, counts, max_side) -> None:
         indexdb.set_meta(con, RATE_KEY, f"{read / secs:.3f}")
 
 
-def _scan_batch(adb, con, todo, cands, counts, max_side, engine, detect_mod):
+def _scan_batch(adb, con, todo, cands, counts, max_side, engine, detect_mod, spare=None):
     """Stream one batch. A background thread reads the tar stream and decodes images while this thread runs
     OCR, so the phone, the CPU and the GPU work at the same time. SQLite is used from this thread only.
-    -> (paths handled in this batch, engine to use next: switches to the CPU if the GPU fails)."""
+    `spare` holds a CPU engine for images the GPU fails on. -> (paths handled, engine)."""
+    spare = {} if spare is None else spare
     _stream._push_todo(adb, todo)
     proc = adb.exec_out(f"tar -cf - -T {_stream.PHONE_TODO} 2>/dev/null")
     q: queue.Queue = queue.Queue(maxsize=QUEUE)
@@ -369,8 +371,12 @@ def _scan_batch(adb, con, todo, cands, counts, max_side, engine, detect_mod):
                 except Exception:
                     if not _on_gpu(engine):
                         raise
-                    engine = _cpu_ocr()   # GPU out of memory or failing: finish on the CPU
-                    lines, coverage = _ocr_lines(engine, mat)
+                    # GPU failed on this image (e.g. too big for the memory cap): read just this one on
+                    # the CPU and keep the GPU for the rest.
+                    if "cpu" not in spare:
+                        spare["cpu"] = _cpu_ocr()
+                    lines, coverage = _ocr_lines(spare["cpu"], mat)
+                    counts["cpu_fallback"] = counts.get("cpu_fallback", 0) + 1
                 tags = classify(lines, coverage)
             except Exception:
                 # OCR failed: NOT read. Counted as failed so the check reports itself incomplete

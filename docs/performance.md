@@ -44,6 +44,6 @@ on any laptop, without sending images anywhere.
 ## Lessons
 
 - The GPU's default power-of-two memory arena fragments when every image has a different size; a 4 GB card
-  ran out after about an hour. Now: `kSameAsRequested`, a 2 GB cap, and a switch to the CPU if CUDA fails.
+  ran out after about an hour. Now: `kSameAsRequested`, a 3 GB cap, and the CPU for any single image the GPU fails on.
 - An image whose OCR fails is **failed**, not "read": it is not marked seen and the ID guard refuses to run
   on an incomplete check. Never let an error look like "no ID document here".

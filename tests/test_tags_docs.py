@@ -317,3 +317,33 @@ def test_gpu_failure_falls_back_to_cpu(fake, db, images, monkeypatch):
     monkeypatch.setattr(docs, "_cpu_ocr", lambda: real)
     c = docs.tag_documents(fake, db)
     assert c["failed"] == 0 and c["scanned"] == 3 and c["tagged_id"] == 1
+
+
+def test_gpu_failure_on_one_image_keeps_gpu_for_the_rest(fake, db, images, monkeypatch):
+    _setup(fake, images)
+    real = docs._make_ocr()
+    used = {"gpu": 0, "cpu": 0}
+
+    class Gpu:
+        def __init__(self):
+            self.n = 0
+
+        def __call__(self, mat, **k):
+            if not k.get("use_rec", True):    # quick pass on the first image fails, later ones work
+                self.n += 1
+                if self.n == 1:
+                    raise RuntimeError("CUDA failure 2: out of memory")
+            used["gpu"] += 1
+            return real(mat, **k)
+
+    class Cpu:
+        def __call__(self, mat, **k):
+            used["cpu"] += 1
+            return real(mat, **k)
+    gpu = Gpu()
+    monkeypatch.setattr(docs, "_make_ocr", lambda: gpu)
+    monkeypatch.setattr(docs, "_on_gpu", lambda e: e is gpu)
+    monkeypatch.setattr(docs, "_cpu_ocr", lambda: Cpu())
+    c = docs.tag_documents(fake, db)
+    assert c["failed"] == 0 and c["scanned"] == 3 and c["cpu_fallback"] == 1
+    assert used["gpu"] > used["cpu"] > 0
