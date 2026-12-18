@@ -3,6 +3,7 @@
 # First time only: adb pair <IP:PORT> <CODE>   (Developer options > Wireless debugging > Pair with code)
 # The connect port changes every time Wireless debugging is toggled, so we find it over mDNS.
 set -euo pipefail
+export MSYS_NO_PATHCONV=1  # Git Bash on Windows: stop rewriting /data/... phone paths
 
 existing=$(adb devices | awk 'NR>1 && $2=="device" && $1 ~ /:[0-9]+$/ {print $1; exit}')
 if [ -n "${existing:-}" ]; then echo "$existing"; exit 0; fi

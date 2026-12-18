@@ -2,6 +2,7 @@
 # Read-only scan. Changes nothing on the phone. Writes reports/<serial-date>/scan.txt
 # usage: scripts/scan.sh            (uses scripts/connect.sh to find the phone)
 set -euo pipefail
+export MSYS_NO_PATHCONV=1  # Git Bash on Windows: stop rewriting /data/... phone paths
 cd "$(dirname "$0")/.."
 export ANDROID_SERIAL="${ANDROID_SERIAL:-$(scripts/connect.sh)}"
 PY="${PYTHON:-python}"

@@ -3,6 +3,7 @@
 # Nothing is extracted; review_scan.py reads the tar in memory. Delete the tar afterwards.
 # usage: scripts/pull_images.sh <workdir-outside-repo>
 set -euo pipefail
+export MSYS_NO_PATHCONV=1  # Git Bash on Windows: stop rewriting /data/... phone paths
 cd "$(dirname "$0")/.."
 export ANDROID_SERIAL="${ANDROID_SERIAL:-$(scripts/connect.sh)}"
 work="${1:?give a work folder outside the repo, e.g. ~/cyp-work}"

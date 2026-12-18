@@ -2,6 +2,7 @@
 # Find byte-identical files. Hashing runs on the phone; only hashes and paths come back.
 # Writes <report>/dupes.txt as: size|md5|path   (first path of each hash = the copy to keep, oldest-looking path order)
 set -euo pipefail
+export MSYS_NO_PATHCONV=1  # Git Bash on Windows: stop rewriting /data/... phone paths
 cd "$(dirname "$0")/.."
 export ANDROID_SERIAL="${ANDROID_SERIAL:-$(scripts/connect.sh)}"
 out=$(cat reports/LATEST)

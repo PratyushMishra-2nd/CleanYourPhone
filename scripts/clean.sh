@@ -6,6 +6,7 @@
 #   scripts/clean.sh move    <list.txt> <pcdir>  copy to this computer, verify size, then delete on phone
 #   scripts/clean.sh disable <pkgs.txt>          pm disable-user (undo with scripts/restore.sh)
 set -euo pipefail
+export MSYS_NO_PATHCONV=1  # Git Bash on Windows: stop rewriting /data/... phone paths
 cd "$(dirname "$0")/.."
 export ANDROID_SERIAL="${ANDROID_SERIAL:-$(scripts/connect.sh)}"
 mkdir -p logs
