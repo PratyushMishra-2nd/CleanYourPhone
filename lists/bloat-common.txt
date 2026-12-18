@@ -19,17 +19,6 @@ com.amazon.mShop.android.shopping      ask      Amazon preinstall
 com.amazon.appmanager                  safe     Amazon preinstall manager
 com.booking                            ask      Booking.com preinstall
 com.spotify.music                      ask      Spotify preinstall
-com.miui.msa.global                    safe     Xiaomi ads service (MSA)
-com.miui.analytics                     safe     Xiaomi analytics
-com.xiaomi.mipicks                     ask      Xiaomi GetApps store
-com.samsung.android.app.spage          ask      Samsung Free / Bixby home
-com.samsung.android.game.gamehome      ask      Samsung Game Launcher
 com.glance.internet                    safe     Glance lockscreen content/ads
-com.heytap.market                      ask      Oppo/Realme App Market
 com.google.android.apps.wellbeing      ask      Digital Wellbeing
-com.samsung.android.bixby.agent        ask      Samsung Bixby voice
-com.samsung.android.themestore         ask      Samsung Theme store
-com.samsung.android.spay               ask      Samsung Pay / Wallet
-com.miui.miservice                     ask      Xiaomi Services & feedback
-com.oneplus.opbackup                   ask      OnePlus backup (if you use Google backup)
 net.one97.paytm                        ask      Paytm preinstall (India variants)

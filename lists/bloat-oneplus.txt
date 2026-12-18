@@ -1,0 +1,11 @@
+# OnePlus (OxygenOS). Newer OxygenOS shares com.oplus.* / com.heytap.* / com.coloros.* with Oppo and Realme; those are in bloat-oppo-realme.txt
+# package                              verdict  note
+com.oneplus.opbackup                   ask      OnePlus backup (if you use Google backup)
+com.oneplus.brickmode                  ask      Zen Mode
+com.oneplus.account                    ask      OnePlus Account
+com.oneplus.store                      ask      OnePlus Store
+net.oneplus.forums                     ask      OnePlus Community
+net.oneplus.commonlogtool              ask      OnePlus log tool
+com.oneplus.sound.tuner                ask      OnePlus Sound Tuner
+com.oneplus.soundrecorder              ask      Sound Recorder
+com.oneplus.screenrecord               ask      Screen Recorder

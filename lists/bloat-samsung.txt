@@ -1,0 +1,32 @@
+# Samsung (One UI)
+# package                              verdict  note
+com.sec.android.diagmonagent           safe     Samsung diagnostic monitoring agent
+com.samsung.android.bixby.agent        ask      Bixby voice
+com.samsung.android.bixby.wakeup       ask      Bixby voice wake-up
+com.samsung.android.visionintelligence ask      Bixby Vision
+com.samsung.android.app.spage          ask      Samsung Free / Bixby home
+com.samsung.android.game.gamehome      ask      Samsung Game Launcher
+com.samsung.android.game.gametools     ask      Game Tools overlay
+com.samsung.android.themestore         ask      Samsung Theme store
+com.samsung.android.spay               ask      Samsung Pay / Wallet
+com.samsung.android.samsungpass        ask      Samsung Pass
+com.sec.android.app.samsungapps        ask      Galaxy Store
+com.samsung.android.app.tips           ask      Samsung Tips
+com.samsung.android.voc                ask      Samsung Members
+com.samsung.android.rubin.app          ask      Customization Service (personalised suggestions)
+com.samsung.android.stickercenter      ask      Sticker Center
+com.samsung.android.aremoji            ask      AR Emoji
+com.samsung.android.aremojieditor      ask      AR Emoji Editor
+com.samsung.android.ardrawing          ask      AR Doodle
+com.samsung.android.arzone             ask      AR Zone
+com.samsung.android.livestickers       ask      Live Stickers
+com.samsung.android.mdx                ask      Link to Windows
+com.samsung.android.scloud             ask      Samsung Cloud
+com.samsung.android.kidsinstaller      ask      Samsung Kids installer
+com.samsung.android.tvplus             ask      Samsung TV Plus
+com.sec.android.easyMover              ask      Smart Switch
+com.sec.android.app.sbrowser           ask      Samsung Internet browser
+com.sec.android.daemonapp              ask      Samsung Weather
+com.samsung.android.app.watchmanagerstub ask      Galaxy Watch manager stub
+com.microsoft.skydrive                 ask      OneDrive preinstall
+com.microsoft.office.officehubrow      ask      Microsoft 365 preinstall

@@ -33,8 +33,8 @@ always in the media, which it can reach. For the rest, it gives you the taps.
 
 ## Quick start
 
-You need a computer on the same Wi-Fi as the phone, with `adb` ([platform-tools](https://developer.android.com/tools/releases/platform-tools)),
-Python 3, Git Bash or any POSIX shell, and a coding assistant (Claude Code, Codex, Gemini CLI...).
+You need a computer (Windows, macOS or Linux) with `adb` ([platform-tools](https://developer.android.com/tools/releases/platform-tools)),
+Python 3.9 or newer, and a coding assistant (Claude Code, Codex, Gemini CLI...). USB or Wi-Fi both work.
 
 1. **On the phone:** Settings > About phone > tap **Build number** 7 times. Then Developer options >
    **Wireless debugging** on > **Pair device with pairing code**. Keep the screen unlocked during the run.
@@ -47,21 +47,29 @@ Python 3, Git Bash or any POSIX shell, and a coding assistant (Claude Code, Code
 ## By hand
 
 ```bash
-adb pair <IP:PORT> <CODE>              # first time only
-scripts/scan.sh                        # read-only report -> reports/<phone>-<date>/scan.txt
-scripts/dupes.sh                       # duplicates -> dupes-extra-copies.txt
-python -I scripts/build_review.py "$(cat reports/LATEST)"   # files to review
-scripts/clean.sh caches                # clear app caches
-scripts/clean.sh files   my-list.txt   # delete paths you approved
-scripts/clean.sh move    my-list.txt ~/phone-backup   # copy to computer, then delete
-scripts/clean.sh disable lists/my-bloat.txt           # disable packages
-scripts/restore.sh all                 # re-enable everything disabled from this computer
+pip install .                          # or run from the repo with `python -m cyp`; add .[review] for the image pass
+adb pair <IP:PORT> <CODE>              # first time only (Wireless debugging)
+cyp connect                            # prints the serial of the phone (USB or Wi-Fi)
+cyp scan                               # read-only report -> reports/<phone>-<date>/scan.txt
+cyp dupes                              # duplicates -> dupes-extra-copies.txt
+cyp review --out cand.csv              # optional: local image pass (needs .[review])
+cyp review-list --candidates cand.csv  # neutral list of files to review (path, size, date)
+cyp clean caches                       # clear app caches
+cyp clean files   my-list.txt          # delete paths you approved
+cyp clean move    my-list.txt ~/phone-backup   # copy to computer, verify, then delete on the phone
+cyp clean disable lists/my-bloat.txt   # disable packages
+cyp restore all                        # re-enable everything disabled from this computer
 ```
+
+Every `clean` and `restore` command takes `--dry-run`. Reports go to `reports/`, logs to `logs/`
+(both git-ignored). `--serial` picks a device when several are connected.
+
+Run the tests (no phone needed, adb is mocked): `pip install .[dev] && pytest -q`.
 
 ## Safety
 
-- `clean.sh files` refuses paths outside shared storage (`/sdcard/`) and app-private folders.
-- `clean.sh disable` refuses anything in [`lists/never-touch.txt`](lists/never-touch.txt) and your current
+- `clean files` refuses paths outside shared storage (`/sdcard/`), app-private folders and the live WhatsApp chat database.
+- `clean disable` refuses anything in [`lists/never-touch.txt`](lists/never-touch.txt) and your current
   launcher, SMS, dialer, browser, assistant and keyboard. Packages are disabled, never uninstalled.
 - Reports and logs contain your file paths and stay on your computer (git-ignored).
 
@@ -69,10 +77,9 @@ scripts/restore.sh all                 # re-enable everything disabled from this
 
 | Problem | Fix |
 |---|---|
-| `device offline` or connection refused after a while | Many phones switch Wireless debugging off when the screen locks. Keep the screen on, or use a USB cable. Re-run `scripts/connect.sh`: it finds the new port itself. |
+| `device offline` or connection refused after a while | Many phones switch Wireless debugging off when the screen locks. Keep the screen on, or use a USB cable. Re-run `cyp connect`: it finds the new port itself. |
 | Phone not listed over USB | Set USB mode to **File transfer** in the notification shade, accept "Allow USB debugging?", try another cable. |
 | `adb pair` fails with `protocol fault` | The pairing dialog closed or timed out. Open it again and pair while it is on screen. |
-| Paths like `C:/Program Files/Git/data/...` in errors | Git Bash rewrote a phone path. The scripts set `MSYS_NO_PATHCONV=1`; do the same for your own `adb` commands. |
 
 ## Contributing
 

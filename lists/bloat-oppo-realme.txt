@@ -1,0 +1,34 @@
+# Oppo / Realme / ColorOS / Realme UI (shared heytap, coloros, oplus packages; also used by newer OnePlus)
+# package                              verdict  note
+com.opos.ads                           safe     Oppo ads service
+com.oplus.statistics.rom               safe     Oplus usage statistics
+com.heytap.pictorial                   safe     Lockscreen magazine (content and ads)
+com.heytap.market                      ask      Oppo/Realme App Market
+com.nearme.gamecenter                  ask      Game Center
+com.heytap.browser                     ask      Heytap Browser
+com.heytap.music                       ask      Heytap Music
+com.heytap.cloud                       ask      Heytap Cloud
+com.heytap.quicksearchbox              ask      Global search / Quick Search Box
+com.heytap.openid                      ask      Heytap OpenID (ad/analytics ID provider)
+com.nearme.themestore                  ask      Theme Store
+com.oplus.games                        ask      Game Space
+com.coloros.gamespaceui                ask      Game Space UI
+com.oplus.melody                       ask      Headphone companion (Oplus Melody)
+com.oplus.logkit                       ask      Oplus log kit
+com.coloros.video                      ask      Video player
+com.coloros.note                       ask      Notes
+com.coloros.calculator                 ask      Calculator
+com.coloros.compass2                   ask      Compass
+com.coloros.soundrecorder              ask      Sound Recorder
+com.coloros.screenrecorder             ask      Screen Recorder
+com.coloros.weather.service            ask      Weather service
+com.coloros.oshare                     ask      O-Share
+com.coloros.childrenspace              ask      Children Space
+com.coloros.backuprestore              ask      Backup and Restore
+com.coloros.assistantscreen            ask      Assistant screen (minus-one)
+com.coloros.smartsidebar               ask      Smart Sidebar
+com.coloros.floatassistant             ask      Floating assistant
+com.coloros.healthservice              ask      Health service
+com.realme.link                        ask      Realme Link
+com.realmecomm.app                     ask      Realme Community
+com.oppo.community                     ask      Oppo Community

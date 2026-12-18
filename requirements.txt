@@ -1,3 +1,4 @@
+# Only needed for `cyp review` (same as: pip install .[review])
 nudenet>=3.4
 opencv-python-headless
 numpy

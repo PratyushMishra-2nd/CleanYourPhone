@@ -1,0 +1,24 @@
+# vivo / iQOO (Funtouch OS / OriginOS). Tested target in issue 5: vivo V2401 (Y200 Pro 5G), Android 16
+# package                              verdict  note
+com.vivo.magazine                      safe     Lockscreen magazine (content and ads)
+com.vivo.appstore                      ask      V-Appstore
+com.vivo.browser                       ask      vivo Browser
+com.vivo.easyshare                     ask      EasyShare
+com.vivo.space                         ask      vivo Community
+com.vivo.weather                       ask      Weather
+com.vivo.assistant                     ask      Jovi assistant
+com.vivo.agent                         ask      Jovi voice assistant
+com.vivo.game                          ask      vivo Game Center
+com.vivo.wallet                        ask      vivo Wallet
+com.vivo.childrenmode                  ask      Children Mode
+com.vivo.hiboard                       ask      Smart Scene / minus-one screen
+com.vivo.minscreen                     ask      Jovi Home minus-one screen
+com.vivo.globalsearch                  ask      Global search
+com.vivo.ewarranty                     ask      e-Warranty
+com.vivo.smartshot                     ask      Smart Shot
+com.vivo.doubleinstance                ask      App Clone
+com.vivo.PCTools                       ask      PC suite
+com.vivo.sdkplugin                     ask      vivo SDK plugin (game account sign-in)
+com.bbk.theme                          ask      i Theme
+com.android.bbkmusic                   ask      Music
+com.android.bbksoundrecorder           ask      Sound Recorder

@@ -1,0 +1,30 @@
+# Xiaomi (MIUI / HyperOS, incl. Redmi and POCO)
+# package                              verdict  note
+com.miui.msa.global                    safe     Xiaomi ads service (MSA)
+com.miui.systemAdSolution              safe     Xiaomi system ad solution
+com.miui.analytics                     safe     Xiaomi analytics
+com.xiaomi.mipicks                     ask      Xiaomi GetApps store
+com.xiaomi.glgm                        ask      Xiaomi Games
+com.miui.miservice                     ask      Xiaomi Services and feedback
+com.miui.bugreport                     ask      Xiaomi feedback / bug report
+com.miui.contentcatcher                ask      Content catcher (smart suggestions)
+com.miui.hybrid                        ask      Quick apps
+com.miui.cloudservice                  ask      Mi Cloud
+com.miui.cloudbackup                   ask      Mi Cloud backup
+com.miui.huanji                        ask      Mi Mover
+com.miui.player                        ask      Mi Music
+com.miui.videoplayer                   ask      Mi Video
+com.mi.globalbrowser                   ask      Mi Browser
+com.mi.android.globalminusscreen       ask      App Vault (minus-one screen)
+com.miui.yellowpage                    ask      Yellow Pages / caller ID
+com.miui.notes                         ask      Mi Notes
+com.miui.compass                       ask      Compass
+com.miui.weather2                      ask      Weather
+com.miui.fm                            ask      FM Radio
+com.miui.screenrecorder                ask      Screen Recorder
+com.miui.userguide                     ask      User guide
+com.xiaomi.midrop                      ask      ShareMe
+com.android.thememanager               ask      Themes
+com.mi.health                          ask      Mi Health
+com.xiaomi.scanner                     ask      Scanner
+com.xiaomi.finddevice                  ask      Find device
