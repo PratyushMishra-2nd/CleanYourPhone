@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# Read-only scan. Changes nothing on the phone. Writes reports/<serial-date>/scan.txt
+# usage: scripts/scan.sh            (uses scripts/connect.sh to find the phone)
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export ANDROID_SERIAL="${ANDROID_SERIAL:-$(scripts/connect.sh)}"
+PY="${PYTHON:-python}"
+
+model=$(adb shell getprop ro.product.model | tr -d '\r')
+brand=$(adb shell getprop ro.product.brand | tr -d '\r')
+out="reports/$(echo "$brand-$model" | tr ' A-Z' '-a-z')-$(date +%Y%m%d-%H%M)"
+mkdir -p "$out"
+echo "$out" > reports/LATEST
+
+{
+echo "# Scan: $brand $model, Android $(adb shell getprop ro.build.version.release | tr -d '\r')"
+echo
+echo "## Storage"
+adb shell df -h /storage/emulated | tail -1
+
+echo
+echo "## Biggest folders (MB)"
+adb shell 'du -sm /sdcard/* 2>/dev/null | sort -rn | head -12'
+
+WA=/sdcard/Android/media/com.whatsapp/WhatsApp
+echo
+echo "## WhatsApp media by type (MB)"
+adb shell "du -sm '$WA'/Media/* 2>/dev/null | sort -rn | head -10"
+echo
+echo "## WhatsApp 'Sent' copies (MB)"
+adb shell "for t in Video Documents Images; do du -sm \"$WA/Media/WhatsApp \$t/Sent\" 2>/dev/null; done"
+echo
+echo "## WhatsApp media by age"
+for a in 365 180 90; do
+  adb shell "find '$WA/Media' -type f -mtime +$a -exec stat -c %s {} + 2>/dev/null" \
+    | awk -v a=$a '{s+=$1;n++} END{printf "older than %d days: %d files, %d MB\n",a,n,s/1048576}'
+done
+echo
+echo "## WhatsApp chat backups (only the newest msgstore.db.crypt14 is needed)"
+adb shell "ls -l '$WA/Databases/' 2>/dev/null" | awk 'NF>=8 {printf "%6d MB  %s\n", $5/1048576, $NF}'
+
+echo
+echo "## App storage and cache"
+adb shell dumpsys diskstats | "$PY" -I scripts/diskstats.py 15
+
+echo
+echo "## Old APKs and downloads older than 90 days"
+adb shell 'find /sdcard/ -type f -iname "*.apk" -not -path "*/Android/data/*" 2>/dev/null' | tr -d '\r' | sed 's/^/apk: /'
+adb shell 'find /sdcard/Download -type f -mtime +90 2>/dev/null | wc -l' | tr -d '\r' | sed 's/^/old downloads: /'
+
+echo
+echo "## Preinstalled packages matched against lists/"
+adb shell pm list packages -s -e | tr -d '\r' | sed 's/^package://' | sort > "$out/system-enabled.txt"
+cat lists/bloat-*.txt | grep -vE '^\s*(#|$)' | while read -r pkg verdict note; do
+  grep -qxF "$pkg" "$out/system-enabled.txt" && printf '%-8s %-45s %s\n' "$verdict" "$pkg" "$note"
+done | sort || true
+echo
+echo "user-installed apps: $(adb shell pm list packages -3 | wc -l)"
+} | tee "$out/scan.txt"
+
+# Big files feed the review list; kept separate as data.
+adb shell 'find /sdcard/ -type f -size +100M -not -path "*/Android/data/*" -exec stat -c "%s|%Y|%n" {} + 2>/dev/null' \
+  | tr -d '\r' > "$out/big-files.txt"
+echo
+echo "Saved: $out/scan.txt  ($(wc -l < "$out/big-files.txt") files over 100 MB in big-files.txt)"

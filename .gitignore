@@ -1,0 +1,8 @@
+# personal scan output: file paths, package lists, logs
+reports/
+logs/
+*.tar
+*.csv
+venv/
+.venv/
+__pycache__/

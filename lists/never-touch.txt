@@ -1,0 +1,42 @@
+# Packages clean.sh will refuse to disable. Shell globs allowed.
+# Disabling these can cause bootloops, lost calls/SMS, no Play Store, broken banking apps, or no updates.
+# The current default launcher, SMS, dialer, browser, assistant and keyboard are also blocked at run time.
+android
+com.android.systemui
+com.android.settings
+com.android.phone
+com.android.server.telecom
+com.android.providers.*
+com.android.shell
+com.android.packageinstaller
+com.google.android.packageinstaller
+com.android.permissioncontroller
+com.google.android.permissioncontroller
+com.android.networkstack*
+com.google.android.networkstack*
+com.android.bluetooth
+com.android.nfc
+com.android.se
+com.android.wifi*
+com.android.inputdevices
+com.android.externalstorage
+com.android.documentsui
+com.google.android.documentsui
+com.android.vending
+com.google.android.gms
+com.google.android.gsf
+com.google.android.ext.services
+com.google.android.ext.shared
+com.android.ims*
+com.qualcomm.*
+com.mediatek.*
+vendor.*
+# OEM framework / updates
+com.motorola.ccc.ota
+com.motorola.ccc.devicemanagement
+com.motorola.launcher3
+com.samsung.android.knox*
+com.sec.android.app.launcher
+com.miui.securitycenter
+com.miui.home
+com.oplus.*framework*

@@ -1,0 +1,28 @@
+# package                              verdict  note
+# verdict: safe = no visible feature lost; ask = user might use it
+com.facebook.appmanager                safe     Facebook preinstall updater stub
+com.facebook.services                  safe     Facebook background services stub
+com.facebook.system                    safe     Facebook installer stub
+com.dti.motorola                       safe     Digital Turbine: silently installs promoted apps
+com.digitalturbine.ignite              safe     Digital Turbine: silently installs promoted apps
+com.aura.oobe.samsung                  safe     ironSource/Aura: promoted app installs at setup
+com.ironsource.appcloud.oobe           safe     ironSource AppCloud: promoted app installs
+com.google.android.feedback            safe     Google feedback reporter
+com.google.android.videos              ask      Google TV / Play Movies
+com.google.android.apps.tachyon        ask      Google Meet
+com.google.android.apps.magazines      ask      Google News
+com.google.android.apps.subscriptions.red  ask  Google One
+com.netflix.mediaclient                ask      Netflix preinstall
+com.netflix.partner.activation         safe     Netflix partner activation stub
+com.linkedin.android                   ask      LinkedIn preinstall
+com.amazon.mShop.android.shopping      ask      Amazon preinstall
+com.amazon.appmanager                  safe     Amazon preinstall manager
+com.booking                            ask      Booking.com preinstall
+com.spotify.music                      ask      Spotify preinstall
+com.miui.msa.global                    safe     Xiaomi ads service (MSA)
+com.miui.analytics                     safe     Xiaomi analytics
+com.xiaomi.mipicks                     ask      Xiaomi GetApps store
+com.samsung.android.app.spage          ask      Samsung Free / Bixby home
+com.samsung.android.game.gamehome      ask      Samsung Game Launcher
+com.glance.internet                    safe     Glance lockscreen content/ads
+com.heytap.market                      ask      Oppo/Realme App Market
