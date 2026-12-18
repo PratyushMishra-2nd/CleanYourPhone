@@ -1,3 +1,0 @@
-# <brand> <model>, Android <version>
-# Packages you disabled with scripts/clean.sh disable and used the phone for at least a few days with no problems.
-# One package per line. Do not list anything that broke calls, SMS, notifications, camera, or updates.

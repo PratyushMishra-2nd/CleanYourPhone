@@ -76,6 +76,6 @@ scripts/restore.sh all                 # re-enable everything disabled from this
 
 ## Contributing
 
-- **A phone model:** copy [`devices/_template/`](devices/_template/) to `devices/<brand>-<model>/` and send a PR. See [`devices/README.md`](devices/README.md).
-- **Bloat packages:** add them to `lists/bloat-<brand>.txt` with a `safe` or `ask` verdict and a short note.
+- **Bloat packages:** add them to `lists/bloat-<brand>.txt` (create the file for a new brand) with a `safe` or `ask`
+  verdict and a short note. Only list packages you disabled and then used the phone for a few days without problems.
 - **Never** include scan reports, file paths, or anything from your own storage.
