@@ -8,16 +8,18 @@ Inspired by [CleanYourTV](https://github.com/Gathin23/cleanyourtv), which does t
 
 ## What it cleans
 
-On the first test phone (moto g85 5G, 108 GB) the scan found about **27 GB** to recover:
+The scan reports every category with its size before anything is touched. On a typical phone the
+biggest wins are app caches and old messenger media.
 
-| What | Found | How |
+| What | How | Risk |
 |---|---|---|
-| App caches | ~17 GB | `pm trim-caches`: apps rebuild what they need |
-| Old WhatsApp chat backups | 2.4 GB | WhatsApp keeps a daily copy; only the newest is needed |
-| Old WhatsApp media | 7–14 GB | Files older than 6–12 months, from a list you approve |
-| Big files | 2.5 GB | Listed for review, you pick |
-| Exact duplicates | 0.2 GB | Hashed on the phone, one copy always kept |
-| Preinstalled bloat | 7 packages | `pm disable-user`, one-line restore |
+| App caches | `pm trim-caches`: apps rebuild what they need | None |
+| Old WhatsApp chat backups | WhatsApp keeps a daily local copy; only the newest is needed | None |
+| Old messenger media (WhatsApp, WhatsApp Business, Telegram) | Files older than a cutoff you choose, from a list you approve | You review |
+| Big files | Listed for review, you pick | You review |
+| Exact duplicates | Hashed on the phone; the copy in your own folders (DCIM, Pictures...) is always kept | None |
+| Thumbnails, partial downloads, old APKs | Listed, you pick | Low |
+| Preinstalled bloat | `pm disable-user`, one-line restore | Low, reversible |
 
 Plus a **Files to review** list: large files and anything a local, on-computer classifier thinks you may
 want to look at privately, merged into one neutral list (file, size, date). Nothing on it is deleted unless
@@ -63,7 +65,17 @@ scripts/restore.sh all                 # re-enable everything disabled from this
   launcher, SMS, dialer, browser, assistant and keyboard. Packages are disabled, never uninstalled.
 - Reports and logs contain your file paths and stay on your computer (git-ignored).
 
-## Contributing a phone
+## Troubleshooting
 
-Run the scan, then send a PR with `devices/<brand>-<model>/debloat.txt` (packages you disabled with no
-problems) and `device.json`. Add new packages to `lists/bloat-<brand>.txt` with a `safe` or `ask` verdict.
+| Problem | Fix |
+|---|---|
+| `device offline` or connection refused after a while | Many phones switch Wireless debugging off when the screen locks. Keep the screen on, or use a USB cable. Re-run `scripts/connect.sh`: it finds the new port itself. |
+| Phone not listed over USB | Set USB mode to **File transfer** in the notification shade, accept "Allow USB debugging?", try another cable. |
+| `adb pair` fails with `protocol fault` | The pairing dialog closed or timed out. Open it again and pair while it is on screen. |
+| Paths like `C:/Program Files/Git/data/...` in errors | Git Bash rewrote a phone path. The scripts set `MSYS_NO_PATHCONV=1`; do the same for your own `adb` commands. |
+
+## Contributing
+
+- **A phone model:** copy [`devices/_template/`](devices/_template/) to `devices/<brand>-<model>/` and send a PR. See [`devices/README.md`](devices/README.md).
+- **Bloat packages:** add them to `lists/bloat-<brand>.txt` with a `safe` or `ask` verdict and a short note.
+- **Never** include scan reports, file paths, or anything from your own storage.

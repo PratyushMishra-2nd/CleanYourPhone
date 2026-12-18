@@ -1,4 +1,4 @@
-# Motorola (tested on moto g85 5G, Android 16)
+# Motorola (Moto)
 # package                              verdict  note
 com.motorola.demo                      safe     Store demo mode
 com.motorola.help.extlog               safe     Help app log collector
