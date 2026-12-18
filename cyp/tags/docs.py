@@ -31,7 +31,10 @@ from __future__ import annotations
 
 import re
 import sqlite3
+import queue
 import tarfile
+import threading
+import time
 
 from .. import indexdb
 from ..review import stream as _stream
@@ -105,12 +108,28 @@ def classify(lines: list[str], coverage: float = 0.0) -> set[str]:
     return tags
 
 
+GPU_MEM_LIMIT = 2 * 1024 ** 3   # bytes of GPU memory the OCR may use
+
+
+def _on_gpu(engine) -> bool:
+    try:
+        return "CUDAExecutionProvider" in engine.text_detector.infer.session.get_providers()
+    except Exception:
+        return False
+
+
+def _cpu_ocr():
+    from rapidocr_onnxruntime import RapidOCR
+    return RapidOCR()
+
+
 def _make_ocr():
     """RapidOCR on the NVIDIA GPU when onnxruntime-gpu is installed, else on the CPU."""
     import onnxruntime as ort
     from rapidocr_onnxruntime import RapidOCR
     if "CUDAExecutionProvider" not in ort.get_available_providers():
         return RapidOCR()
+    ort.set_default_logger_severity(3)   # hide the harmless "no registered plugin EP device" notice
     try:
         ort.preload_dlls()   # CUDA/cuDNN from the nvidia-* pip wheels, if that's how they came
     except Exception:
@@ -118,7 +137,11 @@ def _make_ocr():
     engine = RapidOCR()
     # RapidOCR 1.2 puts only some sessions on CUDA, and with EXHAUSTIVE cuDNN search, which re-benchmarks
     # every new input shape (every image here has its own size). Set all three ourselves, HEURISTIC search.
-    cuda = ("CUDAExecutionProvider", {"device_id": 0, "cudnn_conv_algo_search": "HEURISTIC"})
+    # kSameAsRequested + a memory cap: with every image a different size, the default power-of-two arena
+    # fragments and filled a 4 GB card after about an hour.
+    cuda = ("CUDAExecutionProvider", {"device_id": 0, "cudnn_conv_algo_search": "HEURISTIC",
+                                      "arena_extend_strategy": "kSameAsRequested",
+                                      "gpu_mem_limit": str(GPU_MEM_LIMIT)})
     for owner in (getattr(engine, "text_detector", None) and engine.text_detector.infer,
                   getattr(engine, "text_recognizer", None) and engine.text_recognizer.session,
                   getattr(engine, "text_cls", None) and engine.text_cls.infer):
@@ -191,7 +214,7 @@ def tag_documents(adb, index_db: str, *, folders: list[str] | None = None, paths
     check: read only what a query or a delete list is about); otherwise every image in `folders`.
     Each image is read at most once while unchanged (ocr_seen cache)."""
     counts = {"candidates": 0, "scanned": 0, "skipped_unchanged": 0, "tagged_id": 0,
-              "tagged_document": 0, "unreadable": 0, "truncated": False}
+              "tagged_document": 0, "unreadable": 0, "failed": 0, "truncated": False}
     con = indexdb.connect(index_db)
     try:
         con.execute(_SEEN_SCHEMA)
@@ -212,58 +235,159 @@ def tag_documents(adb, index_db: str, *, folders: list[str] | None = None, paths
     return counts
 
 
-BATCH = 150  # images per tar stream: a dropped connection costs at most one batch
+BATCH = 150          # images per tar stream: a dropped connection costs at most one batch
+QUEUE = 8            # decoded images waiting for OCR (bounds memory)
+WAIT_FOR_PHONE_S = 120   # after a dropped stream, wait this long for the phone to come back
+RATE_KEY = "ocr_rate"    # meta: measured images/second on this computer, for estimates
+
+
+def pending(index_db: str, paths) -> tuple[int, float | None]:
+    """-> (images among `paths` not read yet, measured images/second or None). Read-only, no phone."""
+    con = indexdb.connect(index_db)
+    try:
+        con.execute(_SEEN_SCHEMA)
+        want = set(paths)
+        files = {p: (int(s), int(m)) for p, s, m in
+                 con.execute("SELECT path, size, mtime FROM files WHERE kind = 'image'") if p in want}
+        seen = {p: (s, m) for p, s, m in con.execute("SELECT path, size, mtime FROM ocr_seen") if p in want}
+        todo = sum(1 for p, v in files.items() if seen.get(p) != v)
+        rate = indexdb.get_meta(con, RATE_KEY)
+        return todo, (float(rate) if rate else None)
+    finally:
+        con.close()
+
+
+def _phone_back(adb, wait_s: float) -> bool:
+    """Poll until the phone is listed again (USB or Wi-Fi), up to wait_s seconds."""
+    deadline = time.monotonic() + wait_s
+    while True:
+        try:
+            devs = adb.devices()
+            if (adb.serial in devs) if adb.serial else devs:
+                return True
+        except Exception:
+            pass
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(min(3.0, max(0.0, deadline - time.monotonic())))
 
 
 def _scan(adb, con, todo, cands, counts, max_side) -> None:
     from ..review import detect as detect_mod
     engine = _make_ocr()
-    for i in range(0, len(todo), BATCH):
-        batch = todo[i:i + BATCH]
-        _scan_batch(adb, con, batch, cands, counts, max_side, engine, detect_mod)
-        if counts["truncated"]:
-            return  # stop; everything read so far is saved and is skipped next run
+    left = list(todo)
+    started, read = time.monotonic(), 0
+    while left:
+        counts["truncated"] = False
+        batch = left[:BATCH]
+        done, engine = _scan_batch(adb, con, batch, cands, counts, max_side, engine, detect_mod)
+        read += len(done)
+        left = [p for p in left if p not in done]
+        if not done:
+            counts["truncated"] = True   # nothing new arrived: never loop on the same batch
+        if not counts["truncated"]:
+            continue
+        # The stream stopped early. Phone still there and we made progress: carry on with what's left.
+        # Phone gone: wait for it. Phone there but nothing new arrived (files gone from the phone): stop.
+        try:
+            present = adb.serial in adb.devices() if adb.serial else bool(adb.devices())
+        except Exception:
+            present = False
+        if present and done:
+            continue
+        if present or not _phone_back(adb, WAIT_FOR_PHONE_S):
+            break  # counts["truncated"] stays True; everything read so far is saved
+    secs = time.monotonic() - started
+    if read >= 20 and secs > 0:
+        indexdb.set_meta(con, RATE_KEY, f"{read / secs:.3f}")
 
 
-def _scan_batch(adb, con, todo, cands, counts, max_side, engine, detect_mod) -> None:
+def _scan_batch(adb, con, todo, cands, counts, max_side, engine, detect_mod):
+    """Stream one batch. A background thread reads the tar stream and decodes images while this thread runs
+    OCR, so the phone, the CPU and the GPU work at the same time. SQLite is used from this thread only.
+    -> (paths handled in this batch, engine to use next: switches to the CPU if the GPU fails)."""
     _stream._push_todo(adb, todo)
     proc = adb.exec_out(f"tar -cf - -T {_stream.PHONE_TODO} 2>/dev/null")
-    got = 0
+    q: queue.Queue = queue.Queue(maxsize=QUEUE)
+    stop = threading.Event()
+    state = {"got": 0, "broken": False}
+    wanted = set(todo)   # only this batch: anything else in the stream is not progress
+
+    def put(item) -> bool:
+        while not stop.is_set():
+            try:
+                q.put(item, timeout=0.5)
+                return True
+            except queue.Full:
+                continue
+        return False
+
+    def produce() -> None:
+        try:
+            with tarfile.open(fileobj=proc.stdout, mode="r|") as tf:
+                for m in tf:
+                    if stop.is_set():
+                        return
+                    if not m.isfile():
+                        continue
+                    path = "/" + m.name.lstrip("/")
+                    data = tf.extractfile(m).read()
+                    if path not in wanted or path not in cands:
+                        continue
+                    state["got"] += 1
+                    try:
+                        mat = detect_mod.decode(data)
+                        mat = None if mat is None else detect_mod.downscale(mat, max_side)
+                    except Exception:
+                        mat = None
+                    data = None
+                    if not put((path, mat)):
+                        return
+        except Exception:  # tarfile.ReadError, EOFError, OSError: the stream was cut
+            state["broken"] = True
+        finally:
+            put(None)
+
+    worker = threading.Thread(target=produce, name="cyp-stream", daemon=True)
+    worker.start()
+    done: set = set()
     try:
-        with tarfile.open(fileobj=proc.stdout, mode="r|") as tf:
-            for m in tf:
-                if not m.isfile():
-                    continue
-                path = "/" + m.name.lstrip("/")
-                data = tf.extractfile(m).read()
-                got += 1
-                if path not in cands:
-                    continue
-                size, mtime = cands[path]
-                try:
-                    mat = detect_mod.decode(data)
-                    if mat is None:
-                        raise ValueError("undecodable")
-                    mat = detect_mod.downscale(mat, max_side)
-                except Exception:
-                    counts["unreadable"] += 1
-                    _record(con, path, size, mtime, set())  # do not retry a broken file forever
-                    continue
+        while True:
+            item = q.get()
+            if item is None:
+                break
+            path, mat = item
+            size, mtime = cands[path]
+            if mat is None:
+                counts["unreadable"] += 1
+                _record(con, path, size, mtime, set())  # do not retry a broken file forever
+                done.add(path)
+                continue
+            try:
                 try:
                     lines, coverage = _ocr_lines(engine, mat)
-                    tags = classify(lines, coverage)
                 except Exception:
-                    counts["unreadable"] += 1
-                    continue
-                finally:
-                    lines = None  # drop recognized text
-                _record(con, path, size, mtime, tags)
-                counts["scanned"] += 1
-                counts["tagged_id"] += any(t.startswith("id-") for t in tags)
-                counts["tagged_document"] += "document" in tags
-    except (tarfile.ReadError, EOFError, OSError):
-        counts["truncated"] = True
+                    if not _on_gpu(engine):
+                        raise
+                    engine = _cpu_ocr()   # GPU out of memory or failing: finish on the CPU
+                    lines, coverage = _ocr_lines(engine, mat)
+                tags = classify(lines, coverage)
+            except Exception:
+                # OCR failed: NOT read. Counted as failed so the check reports itself incomplete
+                # (the ID guard refuses); not recorded, so the next run tries it again.
+                counts["failed"] += 1
+                done.add(path)
+                continue
+            finally:
+                lines = None  # drop recognized text
+                mat = None
+            _record(con, path, size, mtime, tags)
+            done.add(path)
+            counts["scanned"] += 1
+            counts["tagged_id"] += any(t.startswith("id-") for t in tags)
+            counts["tagged_document"] += "document" in tags
     finally:
+        stop.set()
         try:
             proc.stdout.close()
             proc.wait(timeout=5)
@@ -272,8 +396,10 @@ def _scan_batch(adb, con, todo, cands, counts, max_side, engine, detect_mod) -> 
                 proc.kill()
             except Exception:
                 pass
-    if got < len(todo):
+        worker.join(timeout=5)
+    if state["broken"] or state["got"] < len(todo):
         counts["truncated"] = True
+    return done, engine
 
 
 def _record(con, path, size, mtime, tags: set[str]) -> None:

@@ -11,6 +11,13 @@ from typing import Callable, List, Sequence, Tuple
 IMAGE_EXT = (".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif", ".bmp", ".gif")
 
 
+NARROW_HINT = 1000   # more new images than this -> suggest a narrower query
+
+
+def _minutes(secs: float) -> str:
+    return "under a minute" if secs < 60 else f"{round(secs / 60)} min"
+
+
 class GuardUnavailable(RuntimeError):
     pass
 
@@ -42,11 +49,21 @@ def check_content(adb, db: str, paths: Sequence[str], out: Callable[[str], None]
         from .index import build_index
         out("refreshing the phone index first...")
         build_index(adb, db)
+    from .tags.docs import pending
+    todo, rate = pending(db, imgs)
+    if todo:
+        est = f", about {_minutes(todo / rate)}" if rate else ""
+        out(f"{todo} of {len(set(imgs))} images not read before{est}")
+        if todo > NARROW_HINT:
+            out("tip: narrow the query (--app, --in, --before) to read fewer images")
     res = tag_documents(adb, db, paths=imgs)
     out(f"content check: {res.get('candidates', 0)} images, {res.get('skipped_unchanged', 0)} already known, "
-        f"{res.get('scanned', 0)} read now" + (" (stream ended early: re-run)" if res.get("truncated") else ""))
+        f"{res.get('scanned', 0)} read now" + (" (stream ended early: re-run)" if res.get("truncated") else "")
+        + (f", {res['failed']} could not be read" if res.get("failed") else ""))
     if res.get("truncated"):
         raise GuardUnavailable("the phone stopped sending images mid-check; reconnect and run again")
+    if res.get("failed"):
+        raise GuardUnavailable(f"{res['failed']} image(s) could not be read (OCR failed); run again")
     return res
 
 

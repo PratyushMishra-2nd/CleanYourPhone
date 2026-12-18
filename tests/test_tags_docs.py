@@ -209,6 +209,7 @@ def test_cleanup_on_error(fake, db, monkeypatch):
 
 
 def test_truncated_and_unreadable(fake, db, monkeypatch):
+    monkeypatch.setattr(docs, "WAIT_FOR_PHONE_S", 0)   # fake phone never comes back
     class Eng:
         def __call__(self, mat):
             return None, None
@@ -252,3 +253,67 @@ def test_streams_in_batches_and_paths_limits_reading(fake, db, images, monkeypat
     fake.calls.clear()
     docs.tag_documents(fake, db)                           # 3 images, batches of 1 -> 3 streams
     assert len([c for c in fake.calls if "tar -cf - -T" in c[-1]]) == 3
+
+
+def test_resumes_after_phone_drops(fake, db, images, monkeypatch):
+    """Stream cut, phone gone for a moment, then back: the scan waits and finishes the rest."""
+    monkeypatch.setattr(docs, "WAIT_FOR_PHONE_S", 5)
+    monkeypatch.setattr(docs.time, "sleep", lambda s: None)
+    full = _tar(images)
+    streams = {"n": 0}
+    orig = fake._popen
+
+    def popen(args):
+        if "tar -cf - -T" in args[-1]:
+            streams["n"] += 1
+            fake.exec_rules.clear()
+            fake.on_exec_out(r"tar -cf - -T", full[:len(full) // 3] if streams["n"] == 1 else full)
+        return orig(args)
+
+    polls = {"n": 0}
+
+    def devices(arg):
+        polls["n"] += 1
+        return "List of devices attached\n" + ("" if polls["n"] == 1 else "FAKE123\tdevice\n")
+
+    monkeypatch.setattr(fake, "_popen", popen)
+    fake.on_host(r"devices", devices)
+    c = docs.tag_documents(fake, db)
+    assert streams["n"] == 2 and not c["truncated"]
+    assert c["scanned"] + c["unreadable"] == 3
+
+
+def test_pending_counts_unread(fake, db, images):
+    todo, rate = docs.pending(db, [CARD, PAGE, OUT, "/sdcard/not-indexed.jpg"])
+    assert todo == 3 and rate is None
+    _setup(fake, images)
+    docs.tag_documents(fake, db, paths=[CARD])
+    assert docs.pending(db, [CARD, PAGE])[0] == 1
+
+
+def test_ocr_failure_is_not_counted_as_read(fake, db, images, monkeypatch):
+    """An image whose OCR fails must not look checked: counted as failed, not marked seen."""
+    _setup(fake, images)
+
+    class Broken:
+        def __call__(self, *a, **k):
+            raise RuntimeError("CUDA failure 2: out of memory")
+    monkeypatch.setattr(docs, "_make_ocr", lambda: Broken())
+    c = docs.tag_documents(fake, db)
+    assert c["failed"] == 3 and c["scanned"] == 0
+    assert docs.pending(db, list(images))[0] == 3      # all still to read next run
+
+
+def test_gpu_failure_falls_back_to_cpu(fake, db, images, monkeypatch):
+    _setup(fake, images)
+    real = docs._make_ocr()
+
+    class Gpu:
+        def __call__(self, *a, **k):
+            raise RuntimeError("CUDA failure 2: out of memory")
+    gpu = Gpu()
+    monkeypatch.setattr(docs, "_make_ocr", lambda: gpu)
+    monkeypatch.setattr(docs, "_on_gpu", lambda e: e is gpu)
+    monkeypatch.setattr(docs, "_cpu_ocr", lambda: real)
+    c = docs.tag_documents(fake, db)
+    assert c["failed"] == 0 and c["scanned"] == 3 and c["tagged_id"] == 1

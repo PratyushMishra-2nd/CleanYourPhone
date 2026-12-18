@@ -35,6 +35,7 @@ def fake_docs(monkeypatch):
         return got & set(paths)
 
     mod.tag_documents, mod.id_documents = tag_documents, id_documents
+    mod.pending = lambda db, paths: (len(set(paths)), None)
     monkeypatch.setitem(sys.modules, "cyp.tags.docs", mod)
     return calls, ids
 
@@ -67,6 +68,7 @@ def test_truncated_stream_refuses(tmp_path, monkeypatch):
     seed(db, [("/sdcard/a.jpg", "image")])
     mod = types.ModuleType("cyp.tags.docs")
     mod.tag_documents = lambda *a, **k: {"candidates": 1, "scanned": 0, "skipped_unchanged": 0, "truncated": True}
+    mod.pending = lambda db, paths: (1, None)
     monkeypatch.setitem(sys.modules, "cyp.tags.docs", mod)
     with pytest.raises(idguard.GuardUnavailable):
         idguard.guard(None, db, ["/sdcard/a.jpg"], out=lambda s: None)
@@ -78,3 +80,27 @@ def test_image_targets_ignores_content_tags(tmp_path):
     seed(db, [("/sdcard/W/a.jpg", "image"), ("/sdcard/W/v.mp4", "video")])
     assert image_targets(db, apps=["whatsapp"], tags=["document"], not_tags=["id-*"]) == ["/sdcard/W/a.jpg"]
     assert image_targets(db, kinds=["video"]) == []
+
+
+def test_estimate_and_narrow_hint(tmp_path, fake_docs, monkeypatch):
+    db = str(tmp_path / "i.db")
+    paths = [f"/sdcard/W/{i}.jpg" for i in range(5)]
+    seed(db, [(p, "image") for p in paths])
+    sys.modules["cyp.tags.docs"].pending = lambda db, ps: (5, 0.05)   # 100 s
+    monkeypatch.setattr(idguard, "NARROW_HINT", 3)
+    lines = []
+    idguard.check_content(None, db, paths, out=lines.append)
+    assert any("5 of 5 images not read before, about 2 min" in ln for ln in lines)
+    assert any("narrow the query" in ln for ln in lines)
+
+
+def test_failed_ocr_refuses(tmp_path, monkeypatch):
+    db = str(tmp_path / "i.db")
+    seed(db, [("/sdcard/a.jpg", "image")])
+    mod = types.ModuleType("cyp.tags.docs")
+    mod.tag_documents = lambda *a, **k: {"candidates": 1, "scanned": 0, "skipped_unchanged": 0,
+                                         "truncated": False, "failed": 1}
+    mod.pending = lambda db, paths: (1, None)
+    monkeypatch.setitem(sys.modules, "cyp.tags.docs", mod)
+    with pytest.raises(idguard.GuardUnavailable, match="could not be read"):
+        idguard.guard(None, db, ["/sdcard/a.jpg"], out=lambda s: None)
