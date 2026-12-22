@@ -75,6 +75,8 @@ def build_parser() -> argparse.ArgumentParser:
     fd.add_argument("--app", action="append", default=[], help="whatsapp, telegram, camera, screenshots... (repeatable)")
     fd.add_argument("--kind", action="append", default=[], help="image, video, audio, document, archive, apk, other (repeatable)")
     fd.add_argument("--in", dest="prefix", action="append", default=[], metavar="PATH", help="/sdcard/... prefix (repeatable)")
+    fd.add_argument("--not-in", dest="not_prefix", action="append", default=[], metavar="PATH",
+                    help="leave out this /sdcard/... folder and everything inside it (repeatable)")
     fd.add_argument("--name", help="glob on the file name, case-insensitive, e.g. 'IMG_*.jpg'")
     fd.add_argument("--min-size", help="e.g. 10M, 1G")
     fd.add_argument("--max-size", help="e.g. 500K")
@@ -117,8 +119,8 @@ def main(argv: Optional[List[str]] = None, adb: Optional[Adb] = None) -> int:
             from .find import FindError, run_find
             db = args.db or str(root / "reports" / "index.db")
             filters = dict(since=args.since, before=args.before, apps=args.app, kinds=args.kind,
-                           prefixes=args.prefix, name=args.name, min_size=args.min_size, max_size=args.max_size,
-                           tags=args.tag, not_tags=args.not_tag)
+                           prefixes=args.prefix, not_prefixes=args.not_prefix, name=args.name,
+                           min_size=args.min_size, max_size=args.max_size, tags=args.tag, not_tags=args.not_tag)
             if args.check_content:
                 from .find import image_targets
                 from .idguard import GuardUnavailable, check_content
@@ -131,9 +133,7 @@ def main(argv: Optional[List[str]] = None, adb: Optional[Adb] = None) -> int:
                     return 2
             try:
                 return run_find(db, group_by=args.group_by, top=args.top, out=args.out, sort=args.sort,
-                                stale_ok=args.stale_ok, since=args.since, before=args.before, apps=args.app,
-                                kinds=args.kind, prefixes=args.prefix, name=args.name, min_size=args.min_size,
-                                max_size=args.max_size, tags=args.tag, not_tags=args.not_tag)
+                                stale_ok=args.stale_ok, **filters)
             except FindError as e:
                 print(f"error: {e}", file=sys.stderr)
                 return 2

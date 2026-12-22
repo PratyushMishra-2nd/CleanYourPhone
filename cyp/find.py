@@ -54,8 +54,18 @@ def _like(pattern: str) -> tuple[str, str]:
     return (esc(p[:-1]) + "%") if p.endswith("*") else esc(p)
 
 
-def build_where(*, since=None, before=None, apps=(), kinds=(), prefixes=(), name=None, min_size=None,
-                max_size=None, tags=(), not_tags=(), now=None) -> tuple[str, list]:
+def _under(prefixes) -> tuple[str, list]:
+    """SQL for 'path is one of these folders or inside them' (a prefix never matches a sibling like /Download2)."""
+    parts, a = [], []
+    for p in prefixes:
+        p = p.rstrip("/")
+        parts.append("(path = ? OR substr(path, 1, ?) = ?)")
+        a += [p, len(p) + 1, p + "/"]
+    return "(" + " OR ".join(parts) + ")", a
+
+
+def build_where(*, since=None, before=None, apps=(), kinds=(), prefixes=(), not_prefixes=(), name=None,
+                min_size=None, max_size=None, tags=(), not_tags=(), now=None) -> tuple[str, list]:
     w, a = [], []
     if since:
         w.append("mtime >= ?"); a.append(parse_when(since, now))
@@ -65,12 +75,11 @@ def build_where(*, since=None, before=None, apps=(), kinds=(), prefixes=(), name
         if vals:
             w.append(f"{col} IN ({','.join('?' * len(vals))})"); a += [v.lower() for v in vals]
     if prefixes:
-        parts = []
-        for p in prefixes:
-            p = p.rstrip("/")
-            parts.append("(path = ? OR substr(path, 1, ?) = ?)")
-            a += [p, len(p) + 1, p + "/"]
-        w.append("(" + " OR ".join(parts) + ")")
+        sql, args = _under(prefixes)
+        w.append(sql); a += args
+    if not_prefixes:
+        sql, args = _under(not_prefixes)
+        w.append("NOT " + sql); a += args
     if name:
         w.append("globmatch(?, path)"); a.append(name.lower())
     if min_size is not None:

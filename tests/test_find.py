@@ -103,6 +103,18 @@ def test_app_kind_in_name_size(db, capsys):
     assert "total: 2 files" in out
 
 
+def test_not_in_leaves_out_a_folder_and_what_is_inside(db, capsys):
+    wa = "/sdcard/Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Images"
+    _, out = q(db, capsys, apps=["whatsapp"], kinds=["image"], not_prefixes=[wa + "/Sent"])
+    assert "total: 0 files" in out                       # the only WhatsApp image lives under Sent/
+    _, out = q(db, capsys, prefixes=["/sdcard/Download"], not_prefixes=["/sdcard/Download/Reports"])
+    assert "total: 2 files" in out and "q.pdf" not in out
+    _, out = q(db, capsys, prefixes=["/sdcard/Download"], not_prefixes=["/sdcard/Download/Rep"])
+    assert "total: 3 files" in out                       # a partial folder name is not a prefix match
+    _, out = q(db, capsys, not_prefixes=["/sdcard/Download/", "/sdcard/DCIM"])
+    assert "total: 5 files" in out and "Downloads2/x.bin" in out   # sibling folder is not excluded
+
+
 def test_tags_and_wildcards(db, capsys):
     _, out = q(db, capsys, tags=["document"])
     assert "total: 3 files" in out
